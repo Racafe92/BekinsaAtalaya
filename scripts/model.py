@@ -39,6 +39,31 @@ ARM = {
         ([2.17, 9.60, 2.73, 10.33], 'x+'), ([0.17, 12.30, 1.71, 12.90], 'y+'), ([3.96, 11.63, 5.55, 12.26], 'y+'),
         ([3.91, 5.51, 5.55, 6.05], 'y+', 'abierto'), ([3.91, 6.93, 5.55, 7.41], 'y-', 'abierto')],
 }
+L = json.load(open(_os.path.join(BUILD, 'layers.json')))
+
+def swing(f, box, axis):
+    """Door swing from the plan's grey arc (0.5 grey, 0.42 pt): [side, hinge].
+    side: +1 if the leaf opens towards +y (axis x) / +x (axis y), -1 otherwise.
+    hinge: 0 if the hinge is at the low end of the opening (x0 or y0), 1 at the high end.
+    None unless exactly one arc fits the opening."""
+    d = L[f]; xmin, ymin = d['xmin'], d['ymin']
+    x0, y0, x1, y1 = box
+    A0, A1 = (x0, x1) if axis == 'x' else (y0, y1)
+    cm = (y0 + y1) / 2 if axis == 'x' else (x0 + x1) / 2
+    w = A1 - A0; hits = []
+    for k, v in d['layers'].items():
+        if not k.startswith('curve|0.42|(0.5, 0.5, 0.5)'): continue
+        for P in v:
+            Q = [(q[0] / 100 + xmin, q[1] / 100 + ymin) for q in P]
+            al = [p[0] if axis == 'x' else p[1] for p in Q]; ac = [p[1] if axis == 'x' else p[0] for p in Q]
+            if min(al) < A0 - 0.08 or max(al) > A1 + 0.08: continue
+            reach = max(abs(c - cm) for c in ac)
+            if not (0.5 * w < reach < w + 0.25): continue
+            side = 1 if sum(ac) / len(ac) > cm else -1
+            tip = min([(al[0], ac[0]), (al[-1], ac[-1])], key=lambda p: abs(p[1] - cm))   # leaf tip when closed
+            hits.append([side, 1 if abs(tip[0] - A0) < abs(tip[0] - A1) else 0])
+    return hits[0] if len(hits) == 1 else None
+
 out = {'H': H, 'floors': {}}
 for f in ['pb', 'pa', 'cu']:
     ops = []
@@ -50,6 +75,12 @@ for f in ['pb', 'pa', 'cu']:
                         'wardrobes': [{'box': a[0], 'front': a[1], 'kind': a[2] if len(a) > 2 else 'cerrado'} for a in ARM.get(f, [])]}
 # casetón door (manual, from drawing)
 out['floors']['cu']['openings'].append({'box': [3.35, 8.09, 4.20, 8.34], 'axis': 'x', 'type': 'puerta_vidrio', 'sill': 0, 'head': 2.1})
+# swing of every hinged door, read from the plan (interior doors are drawn without a leaf in 3D)
+for f in ['pb', 'pa', 'cu']:
+    for o in out['floors'][f]['openings']:
+        if o['type'] in ('puerta', 'entrada', 'puerta_vidrio'):
+            sw = swing(f, o['box'], o['axis'])
+            if sw: o['swing'] = sw
 
 # ---- room areas check ----
 SEEDS = {

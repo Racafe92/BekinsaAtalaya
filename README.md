@@ -26,8 +26,11 @@ También hace falta `pdftoppm` (Poppler) y el plano original en `docs/plano-casa
 ## Probar la página
 
 ```
+node --test "herramientas/pruebas/*.test.mjs"
 pip install playwright && playwright install chromium
 python herramientas/smoke_test.py
 ```
+
+Las dos pruebas se pasan también en GitHub antes de publicar la página.
 
 En `CLAUDE.md` están todos los detalles: coordenadas, supuestos, acabados y cómo se comprobaron las medidas.

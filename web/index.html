@@ -15,6 +15,7 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
 button,input,select{font:inherit;color:inherit}
 button{touch-action:manipulation;cursor:pointer;border:1px solid var(--rule);background:var(--bg);border-radius:8px;min-height:36px;padding:0 12px}
+button:disabled{opacity:.4;cursor:default}
 button:hover{border-color:var(--ac)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 button.on,button[aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#fff}
 input,select{border:1px solid var(--rule);background:var(--bg);border-radius:8px;min-height:36px;padding:0 8px;font-size:16px}
@@ -44,6 +45,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
 #tools button.on{background:var(--ac)}
 #hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(20,22,26,.86);color:#fff;font-size:13px;padding:6px 12px;border-radius:8px;pointer-events:none;max-width:90%;text-align:center}
 #hint:empty{display:none}
+#scale{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;font:600 12px Inter,sans-serif;color:#2b3036;background:rgba(255,255,255,.85);padding:4px 7px;border-radius:6px;pointer-events:none}
+#scale[hidden]{display:none}#scale i{display:block;height:6px;border:2px solid #2b3036;border-top:0}
+.mob #scale{bottom:auto;top:10px;right:auto;left:10px}
 #pad{position:absolute;right:12px;bottom:12px;display:none;grid-template-columns:repeat(3,48px);gap:4px}
 #pad button{min-height:48px;padding:0;background:rgba(255,255,255,.9);color:#14161a;font-size:18px}
 #selbar,#grip,#bOrtho[hidden]{display:none}
@@ -53,6 +57,7 @@ aside{border-left:1px solid var(--rule);background:var(--panel);display:grid;gri
 #tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--rule)}
 #tabs button{border:0;border-radius:0;background:none;padding:0 11px;min-height:44px;font-size:13px;font-weight:500;color:var(--mute);border-bottom:2px solid transparent;flex:none}
 #tabs button.on{color:var(--ac);border-bottom-color:var(--ac);background:none}
+@media(min-width:901px){html:not(.mob) #tabs{display:grid;grid-template-columns:repeat(3,1fr)}html:not(.mob) #tabs button{min-height:38px}}
 .pane{overflow:auto;padding:4px 14px 24px;display:none}.pane.on{display:block}
 .cat{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .cat button{text-align:left;min-height:52px;padding:6px 10px;line-height:1.25;font-size:13px}
@@ -62,6 +67,7 @@ aside{border-left:1px solid var(--rule);background:var(--panel);display:grid;gri
 .grid3 label,.f label{font-size:12px;color:var(--mute);display:grid;gap:2px}
 .grid3 input{width:100%}
 .note{font-size:13px;color:var(--mute)}
+.warn{font-size:13px;color:#b91c1c;background:light-dark(#fef2f2,#3b1414);border-radius:6px;padding:6px 8px}
 .list{display:grid;gap:4px;margin:6px 0}
 .list div{display:flex;align-items:center;gap:8px;justify-content:space-between;background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:6px 6px 6px 10px;font-size:14px}
 .list div button{min-height:30px;padding:0 8px;font-size:12px}
@@ -105,10 +111,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <header>
   <h1>Casa 19<span class="lg"> · La Atalaya</span><small>Modelo a escala desde el plano · Dos Hermanas</small></h1>
   <div class="seg" id="floors" role="group" aria-label="Planta">
-    <button data-f="pb" class="on"><span class="lg">Planta </span>baja</button><button data-f="pa"><span class="lg">Planta </span>alta</button><button data-f="cu">Cubierta</button><button data-f="all">Todo</button>
+    <button data-f="pb" class="on" aria-pressed="true"><span class="lg">Planta </span>baja</button><button data-f="pa" aria-pressed="false"><span class="lg">Planta </span>alta</button><button data-f="cu" aria-pressed="false">Cubierta</button><button data-f="all" aria-pressed="false">Todo</button>
   </div>
   <div class="seg" id="views" role="group" aria-label="Vista">
-    <button data-v="3d" class="on">3D</button><button data-v="plan"><span class="lg">Planta </span>2D</button><button data-v="walk">Paseo</button>
+    <button data-v="3d" class="on" aria-pressed="true">3D</button><button data-v="plan" aria-pressed="false"><span class="lg">Planta </span>2D</button><button data-v="walk" aria-pressed="false">Paseo</button>
   </div>
 </header>
 <main>
@@ -116,14 +122,16 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <div id="loading">Cargando el modelo…</div>
     <div id="labels"></div>
     <div id="hint"></div>
+    <div id="scale" hidden aria-label="Escala"><i></i><span></span></div>
     <div id="tools">
       <button id="bMeasure" aria-pressed="false" title="Medir entre dos puntos (M)">Medir</button>
       <button id="bOrtho" aria-pressed="false" hidden title="Medida recta en el eje dominante (Mayús)">Recta</button>
       <button id="bCut" aria-pressed="true" title="Ver las paredes cortadas a 1,20 m">Paredes<span class="lg"> bajas</span></button>
       <button id="bLabels" aria-pressed="true">Estancias</button>
-      <button id="bUndo" title="Deshacer (Ctrl+Z)">↶</button>
-      <button id="bRedo" title="Rehacer (Ctrl+Y)">↷</button>
-      <button id="bHome" title="Encuadrar">⌂</button>
+      <button id="bUndo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" disabled>↶</button>
+      <button id="bRedo" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" disabled>↷</button>
+      <button id="bMagnet" aria-pressed="true" title="Imán: al acercar un mueble a menos de 5 cm de una pared o de otro mueble, se pega (Mayús o Alt al arrastrar lo suelta)">Imán</button>
+      <button id="bHome" title="Encuadrar" aria-label="Encuadrar">⌂</button>
     </div>
     <div id="selbar" hidden>
       <div class="t"><b id="selName"></b><span id="selDim"></span><button data-a="x" aria-label="Quitar la selección">✕</button></div>
@@ -134,23 +142,23 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <aside>
     <button id="grip" aria-label="Mostrar u ocultar el panel"><span></span></button>
     <div id="tabs" role="tablist">
-      <button data-p="cat" class="on">Muebles</button><button data-p="sel">Selección</button><button data-p="mea">Medidas</button><button data-p="fin">Acabados</button><button data-p="sup">Superficies</button><button data-p="sav">Guardar</button>
+      <button role="tab" id="t-cat" aria-controls="p-cat" aria-selected="true" data-p="cat" class="on">Muebles</button><button role="tab" id="t-sel" aria-controls="p-sel" aria-selected="false" data-p="sel">Selección</button><button role="tab" id="t-mea" aria-controls="p-mea" aria-selected="false" data-p="mea">Medidas</button><button role="tab" id="t-fin" aria-controls="p-fin" aria-selected="false" data-p="fin">Acabados</button><button role="tab" id="t-sup" aria-controls="p-sup" aria-selected="false" data-p="sup">Superficies</button><button role="tab" id="t-sav" aria-controls="p-sav" aria-selected="false" data-p="sav">Guardar</button>
     </div>
-    <div class="pane on" id="p-cat">
+    <div class="pane on" id="p-cat" role="tabpanel" aria-labelledby="t-cat">
       <p class="note">Toca un mueble para añadirlo en el centro de la vista, en la planta activa. <span class="kb">Arrástralo para moverlo; <b>R</b> gira 90°, <b>Q</b>/<b>E</b> giran 15°, las flechas lo mueven 1 cm (con Mayús, 10 cm) y <b>Supr</b> lo borra.</span><span class="tc">En la vista, tócalo una vez para seleccionarlo y después arrástralo para moverlo. La barra que aparece abajo lo gira, lo duplica o lo borra.</span></p>
       <div id="catalog"></div>
       <h2>Distribuciones de partida</h2>
       <div class="row"><button id="bPreset">Muebles del plano del arquitecto</button><button id="bClear">Vaciar la casa</button></div>
     </div>
-    <div class="pane" id="p-sel"><div id="selBox"><p class="note">Selecciona un mueble en la vista para ver sus medidas, su posición y la distancia a las paredes.</p></div></div>
-    <div class="pane" id="p-mea">
+    <div class="pane" id="p-sel" role="tabpanel" aria-labelledby="t-sel"><div id="selBox"><p class="note">Selecciona un mueble en la vista para ver sus medidas, su posición y la distancia a las paredes.</p></div></div>
+    <div class="pane" id="p-mea" role="tabpanel" aria-labelledby="t-mea">
       <p class="note">Activa <b>Medir</b> y <span class="kb">haz dos clics</span><span class="tc">toca dos puntos</span> sobre suelos, paredes o muebles. Con <b>Recta</b> (o <b>Mayús</b>) la medida queda recta en el eje dominante. Las medidas se guardan con la distribución.</p>
       <div class="list" id="meaList"></div>
       <div class="row"><button id="bMeaClear">Borrar todas</button></div>
       <h2>Precisión</h2>
       <p class="note">La escala sale de la barra gráfica del plano (0–5 m) y está comprobada con la piscina, que mide 5,00 × 3,00 m en el plano, igual que en la memoria de calidades. En obra la lámina de agua es de 6 × 3 m, y así está en el modelo. Las paredes se miden a cara de tabique sin revestir, así que en obra cada hueco puede quedar 2–3 cm más justo.</p>
     </div>
-    <div class="pane" id="p-fin">
+    <div class="pane" id="p-fin" role="tabpanel" aria-labelledby="t-fin">
       <p class="note">Acabados de la memoria de calidades. Puedes cambiar los que el comprador elige sin coste.</p>
       <h2>Suelo de la vivienda</h2><p>Laminado Pergo AC4 «Wildwood Oak», efecto roble, con rodapié blanco.</p>
       <h2>Baños · gres Pamesa Atalpha 45×45</h2><div class="sw" id="swBath"></div>
@@ -161,8 +169,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <h2>Parcela</h2><div class="row"><label><input type="checkbox" id="cGrass" checked> Césped artificial (opción de personalización)</label></div>
       <h2>Fachada y carpintería</h2><p>Ladrillo caravista color salmón con llaga clara, también en los cantos de forjado; recercados blancos en las ventanas y zócalo de piedra clara en la entrada y en la fachada de la calle. Carpintería de PVC gris antracita y barandillas de vidrio.</p>
     </div>
-    <div class="pane" id="p-sup"><div id="supBox"></div></div>
-    <div class="pane" id="p-sav">
+    <div class="pane" id="p-sup" role="tabpanel" aria-labelledby="t-sup"><div id="supBox"></div></div>
+    <div class="pane" id="p-sav" role="tabpanel" aria-labelledby="t-sav">
       <h2>Distribuciones guardadas</h2>
       <div class="row"><input id="iName" placeholder="Nombre, p. ej. «Salón en L»" style="flex:1"><button id="bSave">Guardar</button></div>
       <div class="list" id="savList"></div>

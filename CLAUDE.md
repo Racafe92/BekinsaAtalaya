@@ -7,18 +7,21 @@ El usuario (Rafael) escribe en español: responde y nombra todo lo visible en es
 ## Dónde vive
 
 - **Artefacto publicado** (privado del usuario): https://claude.ai/artifact/JaAeziLyRJudSeEwBuA8oG
-  - slug `8e4cda0e-d1a0-4fb5-b969-5658d0631a5f`. Tiene tres ficheros (`index.html`, `app.js`, `data.js`) y las capacidades `db` (distribuciones guardadas, colección `distribuciones`) y `downloads` (exportaciones).
+  - slug `8e4cda0e-d1a0-4fb5-b969-5658d0631a5f`. Tiene ocho ficheros (`index.html`, `app.js`, `data.js`, `materials.js`, `house.js`, `catalog.js`, `furniture.js` y `logic.js`) y las capacidades `db` (distribuciones guardadas, colección `distribuciones`) y `downloads` (exportaciones).
   - Para actualizarlo, publica con `publish_files` en modo `patch` y el `base_version` vigente (consúltalo con `get_artifact`).
 - **Código fuente**: carpeta `web/` de este proyecto. Es la copia de referencia: edita aquí y vuelve a publicar.
 
 ## Estructura
 
 ```
-web/            Página publicada: index.html (UI), app.js (three.js r160 vía importmap de jsDelivr), data.js (geometría)
+web/            Página publicada (three.js r160 vía importmap de jsDelivr, módulos ES sin compilar):
+                  index.html (UI) · app.js (estado, interacción, panel, exportación, arranque)
+                  data.js (geometría generada) · materials.js (texturas y materiales) · house.js (casa, parcela, mobiliario fijo, OBST, fusión)
+                  catalog.js (catálogo T y PRESET, datos puros) · furniture.js (modelos 3D de los muebles) · logic.js (lógica pura, probada con Node)
 scripts/        Cadena que extrae la geometría del PDF y genera web/data.js  ->  python scripts/build.py
 datos/          Copia de los JSON generados (model.json, data.json, walls.json, gaps.json)
 docs/           Plano original (plano-casa-19.pdf), memoria de calidades y, en plano-trabajo/, imágenes de control
-herramientas/   smoke_test.py + doble vacío de three.js para probar la lógica sin WebGL
+herramientas/   pruebas/ (pruebas de logic.js con node --test), smoke_test.py + doble vacío de three.js, servidor.py
 build/          (se genera, ignorado) intermedios de la cadena
 ```
 
@@ -48,6 +51,8 @@ build/          (se genera, ignorado) intermedios de la cadena
 6. `model.py`: **la clasificación de huecos es manual** (`OPEN`: índice de gaps.json, tipo, alféizar y dintel) y también la de los armarios empotrados (`ARM`). Si cambia el orden de gaps.json, revisa los índices con las imágenes de control. También calcula las áreas por estancia (relleno desde semillas) y las compara con la tabla del plano.
 7. `data.py`: genera `data.json`, `web/data.js` y la copia en `datos/`.
 
+**Sentido de apertura de las puertas**: `model.py` (`swing()`) lo lee de los arcos grises de batiente del plano para las puertas de paso, la de entrada y las de vidrio. Cada hueco que lo tiene lleva `sw: [lado, bisagra]`: lado +1 abre hacia +y (si el hueco va a lo largo de x) o hacia +x (si va a lo largo de y), y −1 al revés; bisagra 0 en el extremo bajo (x0 o y0) y 1 en el alto. Hay 5 en planta baja, 6 en la alta y 1 en la cubierta. La puerta de vidrio del salón al porche (x −0,07, y 3,29) no tiene arco: será corredera.
+
 La cadena es determinista: `python scripts/build.py` reproduce exactamente el `web/data.js` publicado. Necesita Python 3, pdfplumber, opencv-python, numpy y el programa `pdftoppm` (poppler).
 
 ## Supuestos y simplificaciones (díselos al usuario si pregunta)
@@ -56,7 +61,7 @@ La cadena es determinista: `python scripts/build.py` reproduce exactamente el `w
 - **Escaleras**: peldaños volados de roble de 7 cm, sin tabica, con barandilla de vidrio sin perfiles en el lado abierto de cada tramo solo en la de planta baja (renders de bekinsa.es y confirmación del usuario). **La de planta alta a cubierta no es volada** (confirmado): peldaños macizos y sin vidrio, `buildStair(..., floating=false)`. En U, 3 + 2 compensados + 7 + 2 compensados + 3 = 17 huellas, 18 contrahuellas de 16,7 cm, en la caja x 3,67–5,55 e y 7,51–11,53. La de la planta alta tiene la banda superior de 0,83 m para que no choque con el forjado de cubierta.
 - **Puertas interiores**: solo el marco blanco, sin hoja, para que no estorben al amueblar. Las exteriores y los ventanales llevan carpintería antracita y vidrio.
 - **Techo del porche**: losa de y −2,55 a −0,12 al nivel de la planta alta, sin apoyos visibles. La terraza de la planta alta tiene barandilla de vidrio en y ≈ −0,14 y x ≈ −0,10.
-- **Cubierta**: casetón de escalera con interior en dos zonas (`CASETON` en app.js), pretiles de 1,00 m, termo de aerotermia y condensadoras. Las chimeneas son los dos bloques de x < 1.
+- **Cubierta**: casetón de escalera con interior en dos zonas (`CASETON` en house.js), pretiles de 1,00 m, termo de aerotermia y condensadoras. Las chimeneas son los dos bloques de x < 1.
 - **Exterior**: zonas de la parcela leídas a ojo del plano general (césped, gres, aparcamiento, tendedero, jardín delantero con jardineras) y vallas de 2,00 m. Parcela de x −4,0 a 5,7 e y −10,75 a 19,3 (292,5 m²).
 - **Mobiliario fijo**: cocina amueblada con isla, sanitarios y lavadero, según el plano. **No se puede mover**: está en `buildFixtures()` y cuenta como obstáculo para las cotas.
 
@@ -74,24 +79,31 @@ La cadena es determinista: `python scripts/build.py` reproduce exactamente el `w
 
 Las texturas son procedurales (canvas) y miden en metros: las UV de las cajas se escalan con `boxGeo()` y las de Shape/Extrude con las coordenadas del mundo.
 
-## Detalles técnicos de app.js que conviene saber
+## Detalles técnicos de la web que conviene saber
 
 - **«Paredes bajas»**: un `clipPlane` global a `FZ + 1,20` sobre los materiales de muro. Las **tapas de sección** (`CAPS`, `capG`) se dibujan a esa altura para que el corte se vea macizo. Todo muro que cruce el corte tiene que pasar por `addWall()` para que se registre su tapa.
 - **Z-fighting** (el usuario lo detectó): se usa `logarithmicDepthBuffer`, near de 0,1 y capas separadas por niveles. Suelo de estancias +0,012, gres de cocina +0,022, losa de planta baja −0,004, techos −0,012, césped −0,01, aparcamiento −0,02, terreno −0,06 y muebles a +0,024. **No juntes superficies a menos de ~1 cm.** Los muros usan FrontSide.
 - **Cotas de un mueble**: rayos en 2D contra `OBST[planta]` (muros, armarios, huecos con alféizar, mobiliario fijo, pretiles).
 - **Estado**: `S = {items, meas, fin}`. Se guarda solo en localStorage (`casa19.v1`) y en `claude.hot`. Las distribuciones con nombre van a `db` (`distribuciones/<id>`).
-- **Exportación**: GLB + OBJ dentro de un .zip, que escribe un generador ZIP propio. `downloads` no admite .glb suelto.
+- **Exportación**: GLB + OBJ + MTL dentro de un .zip comprimido (`zip()` de logic.js, deflate con `CompressionStream`; si no existe, sin comprimir). `downloads` no admite .glb suelto. Los grupos se llaman «Exterior», «Planta baja», «Planta alta», «Cubierta» y «Muebles»; cada mueble, «<nombre> <id>», y las mallas fusionadas, como su material (`NAMES` en materials.js, sin espacios porque el OBJ escribe `usemtl <nombre>`). Lo que lleva `userData.noExport` (tapas de sección, batientes) no se exporta; la rejilla y los contornos de choque cuelgan de la escena y tampoco.
 - **Móvil**: la clase `.mob` en `<html>` (consulta `MOB` en app.js: ancho ≤ 700 px, o alto ≤ 500 px con puntero táctil) convierte el panel en una hoja inferior (`aside[data-sheet=closed|half|full]`, función `sheet()`), lleva el selector de plantas a la vista y muestra `#selbar` con el mueble seleccionado. La clase `.touch` cambia los textos de ayuda. En táctil un mueble se toca primero para seleccionarlo y solo entonces se arrastra.
 - **Distribución del arquitecto**: es `PRESET` (los muebles dibujados en el plano). Se carga la primera vez, y el botón «Muebles del plano del arquitecto» la pone en lugar de los muebles que haya (se puede deshacer).
 - **Rendimiento** (dic 2026): `mergeByMaterial()` fusiona al arrancar toda la geometría fija de cada planta y del exterior en una malla por material (de ~1.700 llamadas de dibujo a ~130). Los muebles se fusionan uno a uno en `buildItem()`. Las tapas de sección (`capG`, `userData.keepApart`) se fusionan aparte porque se encienden y apagan juntas. Con `?sinfusion` en la URL se salta la fusión, para comparar. Si añades geometría fija, créala antes de la fusión (al final del arranque); si algo tiene que poder moverse o esconderse por separado, ponle `userData.noMerge` o mételo en un grupo con `keepApart`.
 - **Dibujo bajo demanda**: el bucle solo dibuja si `redraw > 0`. Cualquier interacción con la página (clic, tecla, rueda, arrastre) llama a `invalidate()`, igual que `applyFloor`, `updateDims`, `frame`, `resize` y `applyFin`. Las sombras no se recalculan en cada fotograma (`shadowMap.autoUpdate = false`): las pide `invalidateShadows()` al cambiar muebles, plantas visibles o el corte. Si añades algo que cambie la imagen sin pasar por esas funciones (un temporizador, una carga asíncrona), llama a `invalidate()`.
 - **Materiales de muebles**: `mat()` los comparte por color, rugosidad y cara; no los modifiques en sitio. Las líneas de cotas y medidas comparten esfera y materiales, y `dropObj()` libera lo demás.
+- **Deshacer**: cada instantánea guarda `items`, `meas` y `fin` (los acabados también se deshacen). Al cambiar un acabado se crea un objeto `S.fin` nuevo y se llama a `commit()`. ↶ y ↷ se desactivan cuando no hay nada (`undoBtns()`).
+- **Imán**: al arrastrar, `magnet()` (logic.js) pega el mueble a una cara de `OBST` o de otro mueble (`otherRects()`) si está a menos de 5 cm y enfrentado. Con Mayús o Alt se arrastra libre; el botón «Imán» lo apaga. Con las flechas no actúa (si no, un mueble pegado no se podría separar 1 cm).
+- **Choques**: `findClashes()` marca con un contorno rojo en el suelo los muebles que se meten más de 1 cm en una pared, en un mueble fijo o en otro mueble. No cuentan alfombras ni sombrillas, lo que está encima de otra cosa (la tele sobre su mueble) ni las sillas, taburetes y sillones bajo mesas y escritorios (`mayOverlap()`). El panel de selección avisa y da la distancia libre a paredes y a muebles. En `PRESET` el mueble de TV, la tele y el escritorio se separaron 6–8 cm de las pilastras en las que se metían.
+- **Vista 2D**: batientes de puertas (`swingG`, hoja y arco discontinuo a partir de `sw`), rejilla de 0,5 m (más marcada cada metro) a la altura de la planta activa y barra de escala (`#scale`, `updateScale()`). Solo se ven en «Planta 2D» (`applyPlanAids()`).
+- **Paseo**: W/S o ↑/↓ avanzan, A/D dan el paso lateral y ←/→ giran. Choca con `OBST` (radio de 0,22 m) menos las puertas y puertas de vidrio, que se cruzan; cada eje se prueba por separado para deslizar por la pared.
 - **Carga de distribuciones**: todo lo que entra (localStorage, `db`, .json importado) pasa por `cleanItems()`/`cleanMeas()`. Las holguras del mueble seleccionado van en `selDist`, fuera del mueble. Guardar con un nombre que ya existe pide confirmación (`slugOf()` quita las tildes).
 
 ## Cómo probar
 
-- **Lógica**: `python herramientas/smoke_test.py`. Necesita playwright. Sustituye three.js por un doble vacío: detecta errores de JavaScript, **no** el aspecto.
-- **Aspecto real**: `python herramientas/servidor.py` (sirve `web/` en http://localhost:8000 sin caché; es la configuración `web` de `.claude/launch.json`, en el puerto 8010). En localhost la página expone `window.__c19` (renderer, escena, estado, `exportRoot`…) para comprobar cosas desde la consola. Hace falta servidor, porque los módulos ES no cargan con `file://`. En local no hay `db` ni `downloads`; la página lo detecta y lo oculta.
+- **Lógica pura**: `node --test "herramientas/pruebas/*.test.mjs"` (Node 22 o posterior). Prueba logic.js y catalog.js con data.js: huellas, rayos, imán, choques (la distribución del arquitecto no debe chocar), limpieza de datos, migración de tumbonas, batientes y el ZIP.
+- **Prueba de humo**: `python herramientas/smoke_test.py`. Necesita playwright. Sustituye three.js por un doble vacío: detecta errores de JavaScript, **no** el aspecto. Si hay errores, sale con código 1.
+- **Integración continua**: `.github/workflows/pages.yml` pasa las dos pruebas antes de publicar en GitHub Pages; si fallan, no se publica.
+- **Aspecto real**: `python herramientas/servidor.py` (sirve `web/` en http://localhost:8000 sin caché; es la configuración `web` de `.claude/launch.json`, en el puerto 8010). En localhost la página expone `window.__c19` (renderer, escena, estado, cámara activa, selección, `exportRoot`…) para comprobar cosas desde la consola. Hace falta servidor, porque los módulos ES no cargan con `file://`. En local no hay `db` ni `downloads`; la página lo detecta y lo oculta.
 - Desde la sesión de Claude en la nube no se pudo ver el 3D, porque jsDelivr no era accesible. El usuario lo revisa en claude.ai.
 
 ## Fotos de obra (recursos/Fotos Construcción, sep–nov 2026)

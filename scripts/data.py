@@ -27,7 +27,7 @@ D = {
 }
 for f in ['pb', 'pa', 'cu']:
     F = m['floors'][f]
-    D['floors'][f] = {'w': [R(r) for r in F['walls']], 'o': [{'b': R(o['box']), 'ax': o['axis'], 't': o['type'], 's': o['sill'], 'h': o['head']} for o in F['openings']],
+    D['floors'][f] = {'w': [R(r) for r in F['walls']], 'o': [dict({'b': R(o['box']), 'ax': o['axis'], 't': o['type'], 's': o['sill'], 'h': o['head']}, **({'sw': o['swing']} if 'swing' in o else {})) for o in F['openings']],
                       'arm': [{'b': R(a['box']), 'fr': a['front'], 'k': a['kind']} for a in F['wardrobes']]}
 # UTF-8 y saltos LF explícitos: en Windows Python usa cp1252 y CRLF por defecto y rompería los acentos de la web
 _txt = json.dumps(D, separators=(',', ':'), ensure_ascii=False)

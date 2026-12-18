@@ -3,7 +3,7 @@ name: Publicar en GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/pages.yml"]
+    paths: ["web/**", "herramientas/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # no se publica nada si falla alguna prueba
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Pruebas de la lógica (Node)
+        run: node --test "herramientas/pruebas/*.test.mjs"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar Playwright
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Prueba de humo (página con three.js simulado)
+        run: python herramientas/smoke_test.py
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     environment:
       name: github-pages
