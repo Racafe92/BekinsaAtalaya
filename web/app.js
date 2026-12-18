@@ -951,14 +951,30 @@ $('cGrass').onchange = () => { S.fin.grass = $('cGrass').checked; applyFin(); pe
 
 // surfaces table
 function fillSurfaces() {
-  const T_ = D.table, rows = [
-    ['Planta baja', [['Salón-cocina', 46.12], ['Vestíbulo', 5.15], ['Escalera', 3.64], ['Lavadero', 3.06], ['Distribuidor', 2.17], ['Dormitorio', 11.81], ['Baño', 4.00]], 75.95],
-    ['Planta alta', [['Dormitorio 1 + vestidor', 17.04], ['Baño 1', 6.98], ['Dormitorio 2', 9.02], ['Dormitorio 3', 8.14], ['Dormitorio 4', 9.23], ['Baño 2', 4.34], ['Pasillo', 7.18], ['Escalera', 5.57]], 67.51],
+  // [estancia, superficie útil del plano, estancias del modelo que la forman, nota]
+  // Dormitorios 3 y 4: la tabla del plano da 8,14 al 3 y 9,23 al 4, pero en el dibujo el 4 (izquierda)
+  // es el que pierde la esquina de la bañera del baño 2: tiene el mismo ancho que el 3 y menos fondo útil.
+  // Las dos cifras están cruzadas en la tabla, así que aquí se muestran ya intercambiadas.
+  const m = {}; for (const f of ['pb', 'pa']) D.rooms[f].forEach(r => m[r.n] = r.a);
+  const X = '*';
+  const rows = [
+    ['Planta baja', [['Salón-cocina', 46.12], ['Vestíbulo', 5.15], ['Escalera', 3.64], ['Salón-cocina + vestíbulo + escalera', 54.91, ['Salón-cocina + vestíbulo + escalera'], 'sum'],
+      ['Lavadero', 3.06, ['Lavadero']], ['Distribuidor', 2.17, ['Distribuidor']], ['Dormitorio', 11.81, ['Dormitorio PB']], ['Baño', 4.00, ['Baño PB']]], 75.95],
+    ['Planta alta', [['Dormitorio 1 + vestidor', 17.04, ['Dormitorio 1', 'Vestidor']], ['Baño 1', 6.98, ['Baño 1']], ['Dormitorio 2', 9.02, ['Dormitorio 2']],
+      ['Dormitorio 3' + X, 9.23, ['Dormitorio 3']], ['Dormitorio 4' + X, 8.14, ['Dormitorio 4']], ['Baño 2', 4.34, ['Baño 2']],
+      ['Pasillo', 7.19], ['Escalera', 5.57], ['Pasillo + escalera', 12.76, ['Pasillo + escalera'], 'sum']], 67.51],
     ['Cubierta', [['Escalera (casetón)', 6.20]], 6.20]];
-  const model = {}; for (const f of ['pb', 'pa']) D.rooms[f].forEach(r => model[r.n] = r.a);
+  const pct = (a, b) => { const p = (a / b - 1) * 100; return (p > 0 ? '+' : '') + p.toFixed(1).replace('.', ',') + ' %'; };
+  const tbl = rs => `<table><tr><th>Estancia</th><th class="n">Plano</th><th class="n">Modelo</th><th class="n">Dif.</th></tr>${rs.map(([a, v, ks, kind]) => {
+    const mv = ks ? ks.reduce((s, k) => s + (m[k] || 0), 0) : null;
+    const st = kind === 'sum' ? ' style="font-style:italic"' : '';
+    return `<tr${st}><td>${a}</td><td class="n">${fmt(v)}</td><td class="n">${mv == null ? '' : fmt(mv)}</td><td class="n">${mv == null ? '' : pct(mv, v)}</td></tr>`;
+  }).join('')}</table>`;
+  const tot = f => D.rooms[f].reduce((s, r) => s + r.a, 0);
   $('supBox').innerHTML = `<p class="big">149,66 m²</p><p class="note">Superficie útil total según el plano (construida: 173,78 m²). Parcela de 292,50 m², solárium de 61,22 m², jardín trasero de 124,52 m² y delantero de 60,90 m².</p>` +
-    rows.map(([n, rs, tot]) => `<h2>${n} · ${fmt(tot)} m²</h2><table>${rs.map(([a, v]) => `<tr><td>${a}</td><td class="n">${fmt(v)} m²</td></tr>`).join('')}</table>`).join('') +
-    `<h2>Comprobación con el modelo</h2><p class="note">Superficie de suelo medida en el modelo entre caras de tabique. Sale un 2–5 % mayor que en el plano porque las superficies útiles se miden ya con el yeso y el alicatado puestos.</p><table>${Object.entries(model).map(([k, v]) => `<tr><td>${k}</td><td class="n">${fmt(v)} m²</td></tr>`).join('')}</table>`;
+    rows.map(([n, rs, t]) => `<h2>${n} · ${fmt(t)} m²</h2>${tbl(rs)}`).join('') +
+    `<p class="note">Valores en m². «Modelo» es el suelo medido en el modelo entre caras de tabique, con los armarios empotrados incluidos (planta baja ${fmt(tot('pb'))} m², planta alta ${fmt(tot('pa'))} m²). Sale un 0–6 % mayor que en el plano porque las superficies útiles se miden con el yeso y el alicatado puestos. El modelo no separa el vestíbulo y la escalera del salón ni el pasillo de la escalera, así que se comparan sumados (en cursiva).</p>` +
+    `<p class="note">* En la tabla del plano las cifras de los dormitorios 3 y 4 están cruzadas: pone 8,14 m² al 3 y 9,23 m² al 4. Los dos miden 2,63 m de ancho, pero el 4 (el de la izquierda, junto al baño 2) pierde la esquina de la bañera, así que es el pequeño. Aquí se muestran ya intercambiadas; con ellas los dos quedan un 2,5 % por encima, como el resto.</p>`;
 }
 
 // ───────────────────────── saving & downloads ─────────────────────────

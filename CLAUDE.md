@@ -35,8 +35,8 @@ build/          (se genera, ignorado) intermedios de la cadena
 
 - **Escala**: 25,926 pt/m, sacada de la escala gráfica (de 0 a 5 m entre x = 529,29 y 658,92 pt). El dibujo está a ~1:109 en A3; **no es 1:1**.
 - **Comprobación independiente**: en el plano el vaso de la piscina mide 5,000 × 2,999 m, igual que los 5×3 m de la memoria. **Pero el usuario confirmó (dic 2026) que en obra la lámina de agua es de 6 × 3 m**, así que el modelo usa 6 × 3: se alargó 1 m hacia la izquierda (`POOL_I` x −1,10 a 4,90) y las tumbonas del `PRESET` se movieron a x −2,95 (el usuario las veía demasiado pegadas). `start()` también mueve a x −2,95 las tumbonas guardadas en localStorage que sigan en las posiciones antiguas del preset (x −2,30 o −2,55); las distribuciones guardadas con nombre en `db` no se migran.
-- **Superficies**: el modelo da un 2–5 % más que la tabla de superficies útiles del plano, porque se mide de tabique a tabique sin revestir. Pasillo + escalera da 12,79 m² frente a 12,75; dormitorio 1 + vestidor, 17,14 frente a 17,04. Las cifras de la tabla del plano están en `datos/data.json -> table`.
-- En la tabla del plano el dormitorio 3 (8,14) y el 4 (9,23) parecen cruzados respecto del modelo (9,46 y 8,34). Las etiquetas siguen los nombres del plano.
+- **Superficies**: el modelo da un 2–5 % más que la tabla de superficies útiles del plano, porque se mide de tabique a tabique sin revestir. Pasillo + escalera da 12,79 m² frente a 12,76; dormitorio 1 + vestidor, 17,14 frente a 17,04. Las cifras de la tabla del plano están en `datos/data.json -> table`.
+- En la tabla del plano el dormitorio 3 (8,14) y el 4 (9,23) **están cruzados** (revisado con el usuario, dic 2026): los dos miden 2,63 m de ancho, pero el 4 (izquierda, junto al baño 2) pierde la esquina de la bañera, así que es el pequeño (modelo: D3 9,46, D4 8,34). Los rótulos 3D (`labels` en `data.py`) y la pestaña de superficies (`fillSurfaces()`) ya usan D3 = 9,23 y D4 = 8,14; `table` conserva la tabla del plano tal cual. El pasillo es 7,19 (no 7,18). La pestaña compara plano y modelo estancia a estancia.
 
 ## Cómo se extrajo la geometría (scripts/)
 

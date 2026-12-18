@@ -12,13 +12,15 @@ D = {
   'H': 3.0, 'slab': 0.3,
   'floors': {},
   'rooms': {f: [{'n': r['name'], 'a': r['area'], 'fin': FIN[r['name']], 'p': r['poly']} for r in m['rooms'][f]] for f in ['pb', 'pa']},
-  # labels: name, area from the plan's table (m2 útiles), position
+  # labels: name, area from the plan's table (m2 útiles), position.
+  # Dormitorios 3 y 4 llevan las cifras intercambiadas respecto de la tabla del plano (8,14 / 9,23),
+  # que las tiene cruzadas: el 4 (izquierda) pierde la esquina de la bañera del baño 2 y es el pequeño.
   'labels': {
     'pb': [['Salón-cocina', 46.12, 3.9, 3.2], ['Vestíbulo', 5.15, 2.6, 10.7], ['Escalera', 3.64, 4.9, 9.6], ['Lavadero', 3.06, 1.4, 8.9],
            ['Distribuidor', 2.17, 1.55, 12.2], ['Baño', 4.00, 1.15, 14.2], ['Dormitorio', 11.81, 4.2, 14.0]],
     'pa': [['Terraza', 8.76, 2.7, 0.75], ['Baño 1', 6.98, 1.2, 4.2], ['Dormitorio 1', 17.04, 3.9, 3.6], ['Vestidor', None, 4.7, 6.45],
-           ['Dormitorio 2', 9.02, 1.3, 7.3], ['Pasillo', 7.18, 3.25, 9.6], ['Escalera', 5.57, 5.0, 9.6], ['Baño 2', 4.34, 1.0, 10.9],
-           ['Dormitorio 4', 9.23, 1.3, 14.0], ['Dormitorio 3', 8.14, 4.5, 13.6]],
+           ['Dormitorio 2', 9.02, 1.3, 7.3], ['Pasillo', 7.19, 3.25, 9.6], ['Escalera', 5.57, 5.0, 9.6], ['Baño 2', 4.34, 1.0, 10.9],
+           ['Dormitorio 4', 8.14, 1.3, 14.0], ['Dormitorio 3', 9.23, 4.5, 13.6]],
     'cu': [['Solárium', 61.22, 2.0, 4.8]],
   },
   'table': m['table'],

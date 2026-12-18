@@ -59,7 +59,7 @@ SEEDS = {
         'Dormitorio 3': (4.5, 13.6), 'Dormitorio 4': (1.2, 13.6), 'Pasillo + escalera': (3.3, 9.3)},
 }
 TABLE = {'pb': {'Vestíbulo': 5.15, 'Escalera': 3.64, 'Salón-Cocina': 46.12, 'Lavadero': 3.06, 'Distribuidor': 2.17, 'Dormitorio': 11.81, 'Baño': 4.00},
-         'pa': {'Escalera': 5.57, 'Pasillo': 7.18, 'Dormitorio 1': 17.04, 'Baño 1': 6.98, 'Dormitorio 2': 9.02, 'Dormitorio 3': 8.14, 'Dormitorio 4': 9.23, 'Baño 2': 4.34}}
+         'pa': {'Escalera': 5.57, 'Pasillo': 7.19, 'Dormitorio 1': 17.04, 'Baño 1': 6.98, 'Dormitorio 2': 9.02, 'Dormitorio 3': 8.14, 'Dormitorio 4': 9.23, 'Baño 2': 4.34}}
 rooms = {}
 for f in ['pb', 'pa']:
     x0, y0 = -1.0, -1.0; Wd, Hd = 800, 1800
