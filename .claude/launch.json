@@ -4,8 +4,8 @@
     {
       "name": "web",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8000", "--directory", "web"],
-      "port": 8000
+      "runtimeArgs": ["herramientas/servidor.py", "8010"],
+      "port": 8010
     }
   ]
 }

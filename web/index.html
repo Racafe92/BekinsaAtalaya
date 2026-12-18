@@ -148,17 +148,18 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div class="list" id="meaList"></div>
       <div class="row"><button id="bMeaClear">Borrar todas</button></div>
       <h2>Precisión</h2>
-      <p class="note">La escala sale de la barra gráfica del plano (0–5 m) y está comprobada con la piscina, que mide 5,00 × 3,00 m en el plano, igual que en la memoria de calidades. Las paredes se miden a cara de tabique sin revestir, así que en obra cada hueco puede quedar 2–3 cm más justo.</p>
+      <p class="note">La escala sale de la barra gráfica del plano (0–5 m) y está comprobada con la piscina, que mide 5,00 × 3,00 m en el plano, igual que en la memoria de calidades. En obra la lámina de agua es de 6 × 3 m, y así está en el modelo. Las paredes se miden a cara de tabique sin revestir, así que en obra cada hueco puede quedar 2–3 cm más justo.</p>
     </div>
     <div class="pane" id="p-fin">
       <p class="note">Acabados de la memoria de calidades. Puedes cambiar los que el comprador elige sin coste.</p>
       <h2>Suelo de la vivienda</h2><p>Laminado Pergo AC4 «Wildwood Oak», efecto roble, con rodapié blanco.</p>
       <h2>Baños · gres Pamesa Atalpha 45×45</h2><div class="sw" id="swBath"></div>
       <h2>Cocina y lavadero · gres Pamesa Atalpha 45×45</h2><div class="sw" id="swKit"></div>
-      <h2>Exterior y solárium</h2><p>Gres STN Elementi Beige 30×60.</p>
+      <h2>Terraza y solárium</h2><p>Gres STN Elementi Beige 30×60.</p>
+      <h2>Exterior de planta baja</h2><p>Como se ve en obra: losas claras color crema de 60×30 en el porche, las terrazas y los accesos, y adoquín de hormigón gris oscuro de 20×10 en el aparcamiento.</p>
       <h2>Color de las paredes</h2><div class="sw" id="swPaint"></div>
       <h2>Parcela</h2><div class="row"><label><input type="checkbox" id="cGrass" checked> Césped artificial (opción de personalización)</label></div>
-      <h2>Fachada y carpintería</h2><p>Ladrillo caravista, cantos de forjado en blanco, carpintería de PVC gris antracita y barandillas de vidrio.</p>
+      <h2>Fachada y carpintería</h2><p>Ladrillo caravista color salmón con llaga clara, también en los cantos de forjado; recercados blancos en las ventanas y zócalo de piedra clara en la entrada y en la fachada de la calle. Carpintería de PVC gris antracita y barandillas de vidrio.</p>
     </div>
     <div class="pane" id="p-sup"><div id="supBox"></div></div>
     <div class="pane" id="p-sav">
@@ -180,7 +181,17 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </aside>
 </main>
 </div>
-<script>addEventListener('error',e=>{const l=document.getElementById('loading');const t='No se ha podido cargar el modelo 3D: '+(e.message||'error de red al cargar la librería 3D')+'. Recarga la página; si sigue igual, copia este mensaje y pásamelo.';if(l)l.textContent=t;else{const h=document.getElementById('hint');if(h)h.textContent=t}},true);</script>
+<script>
+// Errores de JavaScript y scripts que no cargan (la librería 3D, app.js). Se ignoran los demás recursos (fuentes, imágenes).
+addEventListener('error',e=>{
+  const el=e.target;if(el!==window&&!(el&&el.tagName==='SCRIPT'))return;
+  // avisos inofensivos del navegador y errores de scripts ajenos (extensiones, el marco de claude.ai)
+  if(/ResizeObserver loop|^Script error\.?$/.test(e.message||''))return;
+  const l=document.getElementById('loading'),m=e.message||'error de red al cargar la librería 3D';
+  if(l)l.textContent='No se ha podido cargar el modelo 3D: '+m+'. Recarga la página; si sigue igual, copia este mensaje y pásamelo.';
+  else{const h=document.getElementById('hint');if(h){const t='Ha fallado algo: '+m+'. Si la página deja de responder, recárgala.';h.textContent=t;setTimeout(()=>{if(h.textContent===t)h.textContent=''},8000)}}
+},true);
+</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module" src="app.js"></script>
 </body>

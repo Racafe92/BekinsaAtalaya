@@ -9,8 +9,7 @@ La web de GitHub Pages se publica sola con cada push a `main` que toque `web/` (
 ## Usarlo en local
 
 ```
-cd web
-python -m http.server 8000
+python herramientas/servidor.py
 ```
 
 Después abre http://localhost:8000. En local funciona todo salvo guardar distribuciones con nombre y las descargas; los cambios se guardan solos en el navegador.

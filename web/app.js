@@ -12,7 +12,9 @@ const CUT = 1.2;   // height of the cut in «Paredes bajas»
 const fmt = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const view = $('view');
-const hint = t => { $('hint').textContent = t || ''; };
+// message over the view; with ms it clears itself, unless another message has replaced it meanwhile
+let hintT = null;
+const hint = (t, ms) => { clearTimeout(hintT); $('hint').textContent = t || ''; if (ms && t) hintT = setTimeout(() => { $('hint').textContent = ''; }, ms); };
 // móvil: pantalla estrecha (o apaisada y baja en táctil) y puntero táctil
 const MOB = matchMedia('(max-width:700px), (max-height:500px) and (pointer:coarse)');
 const TOUCH = matchMedia('(pointer:coarse)').matches;
@@ -21,6 +23,13 @@ const CLIC = TOUCH ? 'toca' : 'haz clic en';
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Render on demand: the scene is drawn only when something changed (camera, furniture, floor, finishes...), not
+// 60 times a second, and the sun's shadow map (fixed light, so it doesn't depend on the camera) is redrawn only when
+// what casts shadows changes: furniture, visible floors or the wall cut.
+renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+let redraw = 2;
+const invalidate = (frames = 2) => { redraw = Math.max(redraw, frames); };
+const invalidateShadows = () => { renderer.shadowMap.needsUpdate = true; invalidate(); };
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.localClippingEnabled = true;
 view.prepend(renderer.domElement);
@@ -223,6 +232,58 @@ function inPoly(x, y, p) {
 }
 const inRect = (x, y, r) => x > r[0] && x < r[2] && y > r[1] && y < r[3];
 
+// Performance: the model is built from ~1.700 small boxes (each slat, tread and frame is a mesh), one draw call each.
+// mergeByMaterial() bakes every mesh under `root` into one mesh per material (and shadow settings), keeping the
+// material groups of multi-material boxes (walls). Meshes inside a group marked userData.keepApart are left alone
+// (they are merged on their own, e.g. the section caps, which are shown or hidden as a whole).
+const _rel = new THREE.Matrix4();
+const NO_MERGE = new URLSearchParams(location.search).has('sinfusion');   // ?sinfusion: compare with the unmerged scene
+function mergeByMaterial(root) {
+  if (NO_MERGE) return root;
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), buckets = new Map(), done = [];
+  const visit = o => {
+    for (const c of o.children) {
+      if (c.userData.keepApart || c.isCSS2DObject) continue;
+      if (c.isMesh && !c.userData.noMerge) done.push(c); else if (c.children.length) visit(c);
+    }
+  };
+  visit(root);
+  for (const m of done) {
+    let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(_rel.multiplyMatrices(inv, m.matrixWorld));
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const n = g.attributes.position.count;
+    const parts = Array.isArray(m.material)
+      ? g.groups.map(gr => [m.material[gr.materialIndex], gr.start, Math.min(gr.count, n - gr.start)])
+      : [[m.material, 0, n]];
+    for (const [mt, start, count] of parts) {
+      if (!mt || count <= 0) continue;
+      const k = mt.uuid + '|' + m.castShadow + '|' + m.receiveShadow + '|' + m.renderOrder;
+      if (!buckets.has(k)) buckets.set(k, { mt, cast: m.castShadow, recv: m.receiveShadow, order: m.renderOrder, pieces: [], n: 0 });
+      const b = buckets.get(k); b.pieces.push([g, start, count]); b.n += count;
+    }
+  }
+  for (const m of done) { m.parent.remove(m); m.geometry.dispose(); }
+  for (const b of buckets.values()) {
+    const pos = new Float32Array(b.n * 3), nor = new Float32Array(b.n * 3), uv = new Float32Array(b.n * 2);
+    let o = 0;
+    for (const [g, start, count] of b.pieces) {
+      const P = g.attributes.position.array, N = g.attributes.normal.array, U = g.attributes.uv?.array;
+      pos.set(P.subarray(start * 3, (start + count) * 3), o * 3); nor.set(N.subarray(start * 3, (start + count) * 3), o * 3);
+      if (U) uv.set(U.subarray(start * 2, (start + count) * 2), o * 2);
+      o += count;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingSphere(); geo.computeBoundingBox();
+    const mesh = new THREE.Mesh(geo, b.mt); mesh.castShadow = b.cast; mesh.receiveShadow = b.recv; mesh.renderOrder = b.order;
+    root.add(mesh);
+  }
+  for (const b of buckets.values()) for (const [g] of b.pieces) g.dispose();
+  return root;
+}
+
 // ───────────────────────── groups ─────────────────────────
 const G = { pb: new THREE.Group(), pa: new THREE.Group(), cu: new THREE.Group(), ext: new THREE.Group(), furn: new THREE.Group(), meas: new THREE.Group(), dims: new THREE.Group() };
 const structure = new THREE.Group(); structure.add(G.pb, G.pa, G.cu, G.ext); scene.add(structure, G.furn, G.meas, G.dims);
@@ -251,13 +312,12 @@ function addWall(parent, f, x0, y0, x1, y1, z0, z1) {
 const SITE = { x0: -4.0, y0: -10.75, x1: 5.7, y1: 19.3 };
 // water surface 6,00 × 3,00 m (confirmed by the owner; the plan draws 5 × 3), grown towards the left side
 const POOL_O = [-1.4, -9.794, 5.199, -6.194], POOL_I = [-1.101, -9.494, 4.899, -6.495];
-let grassMeshes = [];
 function buildExterior() {
   const g = G.ext;
   addFlat(g, rectPts(-40, -40, 46, 50), -0.06, M.ground, [rectPts(...POOL_O)]);
-  const grass = (r) => grassMeshes.push(addFlat(g, rectPts(...r), -0.01, M.grass));
+  const grass = (r) => addFlat(g, rectPts(...r), -0.01, M.grass);
   // rear garden with pool hole
-  grassMeshes.push(addFlat(g, rectPts(SITE.x0, SITE.y0, SITE.x1, -2.55), -0.01, M.grass, [rectPts(...POOL_O)]));
+  addFlat(g, rectPts(SITE.x0, SITE.y0, SITE.x1, -2.55), -0.01, M.grass, [rectPts(...POOL_O)]);
   // side garden by the kitchen: paved path along the facade under the kitchen window (as built), lawn beyond
   grass([-4.0, -2.55, -3.6, 6.9]); grass([-3.6, 4.4, -1.08, 6.9]); grass([-0.08, 15.38, 5.7, 16.9]);
   addFlat(g, rectPts(-1.08, 4.4, -0.08, 6.9), 0, M.slab);        // kitchen-side path (1,00 m, assumed)
@@ -524,7 +584,17 @@ function collectObstacles() {
 }
 
 // ───────────────────────── furniture catalogue ─────────────────────────
-const mat = (c, r = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+// furniture materials are shared by colour, roughness and side: never change one in place
+function pruneMats() {   // drop cached materials no furniture uses any more (e.g. colours tried with the picker)
+  const used = new Set(); G.furn.traverse(o => { if (o.material) used.add(o.material); });
+  for (const [k, m] of matCache) if (!used.has(m)) { m.dispose(); matCache.delete(k); }
+}
+const matCache = new Map();
+const mat = (c, r = 0.8, double = false) => {
+  const k = c + '|' + r + '|' + double;
+  if (!matCache.has(k)) matCache.set(k, new THREE.MeshStandardMaterial({ color: c, roughness: r, side: double ? THREE.DoubleSide : THREE.FrontSide }));
+  return matCache.get(k);
+};
 const WOODC = '#b58b5e', DARK = '#3c3f43';
 function bx(g, w, h, d, x, y, z, m) { const b = new THREE.Mesh(boxGeo(w, h, d), m); b.position.set(x, y + h / 2, z); b.castShadow = b.receiveShadow = true; g.add(b); return b; }
 function cy(g, r, h, x, y, z, m, seg = 20) { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m); c.position.set(x, y + h / 2, z); c.castShadow = c.receiveShadow = true; g.add(c); return c; }
@@ -549,10 +619,10 @@ const B = {
   appliance(g, w, d, h, c) { bx(g, w, h, d, 0, 0, 0, mat(c, 0.35)); const r = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 28), mat('#2a2d31', 0.2)); r.rotation.x = Math.PI / 2; r.position.set(0, h * 0.48, d / 2 + 0.01); g.add(r); },
   tv(g, w, d, h, c) { bx(g, w, h - 0.06, 0.04, 0, 0.06, 0, mat('#111214', 0.2)); bx(g, w * 0.3, 0.02, 0.22, 0, 0, 0, mat(DARK)); bx(g, 0.04, 0.08, 0.04, 0, 0.02, 0, mat(DARK)); },
   rug(g, w, d, h, c) { bx(g, w, Math.max(h, 0.008), d, 0, 0, 0, mat(c, 1)); },
-  lamp(g, w, d, h, c) { cy(g, 0.14, 0.03, 0, 0, 0, mat(DARK)); cy(g, 0.012, h - 0.3, 0, 0.03, 0, mat(DARK)); const s = new THREE.Mesh(new THREE.CylinderGeometry(0.15, w / 2, 0.3, 24, 1, true), mat(c, 0.9)); s.position.y = h - 0.15; s.material.side = THREE.DoubleSide; g.add(s); },
+  lamp(g, w, d, h, c) { cy(g, 0.14, 0.03, 0, 0, 0, mat(DARK)); cy(g, 0.012, h - 0.3, 0, 0.03, 0, mat(DARK)); const s = new THREE.Mesh(new THREE.CylinderGeometry(0.15, w / 2, 0.3, 24, 1, true), mat(c, 0.9, true)); s.position.y = h - 0.15; g.add(s); },
   plant(g, w, d, h, c) { cy(g, w * 0.38, 0.4, 0, 0, 0, mat('#d8d2c8')); const s = new THREE.Mesh(new THREE.SphereGeometry(w / 2, 14, 10), mat(c, 1)); s.scale.y = (h - 0.4) / w; s.position.y = 0.4 + (h - 0.4) / 2; s.castShadow = true; g.add(s); },
   lounger(g, w, d, h, c) { const m = mat(c, 0.9); bx(g, w, 0.08, d * 0.7, 0, 0.25, d * 0.15, m); const b = bx(g, w, 0.08, d * 0.32, 0, 0.3, -d / 2 + d * 0.16, m); b.rotation.x = -0.6; b.position.y += 0.15; legs(g, w, d, 0.25, mat(DARK), 0.015, 0.05); },
-  umbrella(g, w, d, h, c) { cy(g, 0.25, 0.05, 0, 0, 0, mat(DARK)); cy(g, 0.02, h, 0, 0, 0, mat('#ddd')); const cn = new THREE.Mesh(new THREE.ConeGeometry(w / 2, 0.45, 8, 1, true), mat(c, 0.9)); cn.material.side = THREE.DoubleSide; cn.position.y = h - 0.2; cn.castShadow = true; g.add(cn); },
+  umbrella(g, w, d, h, c) { cy(g, 0.25, 0.05, 0, 0, 0, mat(DARK)); cy(g, 0.02, h, 0, 0, 0, mat('#ddd')); const cn = new THREE.Mesh(new THREE.ConeGeometry(w / 2, 0.45, 8, 1, true), mat(c, 0.9, true)); cn.position.y = h - 0.2; cn.castShadow = true; g.add(cn); },
   bbq(g, w, d, h, c) { bx(g, w, 0.85, d, 0, 0, 0, mat(c, 0.5)); bx(g, w * 0.6, 0.3, d * 0.8, 0, 0.85, 0, mat(DARK, 0.4)); },
   car(g, w, d, h, c) { const m = mat(c, 0.35); bx(g, w, h * 0.45, d, 0, 0.18, 0, m); const top = bx(g, w * 0.86, h * 0.4, d * 0.5, 0, 0.18 + h * 0.45, -d * 0.04, mat('#25303a', 0.15)); top.castShadow = true; for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 20), mat('#111')); wh.rotation.z = Math.PI / 2; wh.position.set(sx * (w / 2 - 0.1), 0.32, sz * (d / 2 - 0.75)); g.add(wh); } },
   dchair(g, w, d, h, c) { const m = mat(c, 0.7); bx(g, w, 0.04, d, 0, 0.44, 0, m); bx(g, w, h - 0.48, 0.03, 0, 0.48, -d / 2 + 0.015, m); legs(g, w, d, 0.44, mat(DARK), 0.015, 0.03); },
@@ -588,7 +658,10 @@ let sel = null, uid = 1;
 const meshes = new Map();       // item id → Group
 const undo = [], redo = [];
 const snapState = () => JSON.stringify({ items: S.items, meas: S.meas });
-function commit() { undo.push(lastSnap); if (undo.length > 80) undo.shift(); redo.length = 0; lastSnap = snapState(); persist(); }
+function commit() {
+  clearTimeout(keyT); keyT = null;   // this commit already includes any pending arrow-key move
+  const now = snapState(); if (now === lastSnap) { persist(); return; }
+  undo.push(lastSnap); if (undo.length > 80) undo.shift(); redo.length = 0; lastSnap = now; persist(); }
 let lastSnap = '';
 function persist() {
   try { localStorage.setItem('casa19.v1', JSON.stringify(S)); } catch (e) { }
@@ -598,16 +671,31 @@ function persist() {
 function makeItem(t, x, y, lvl, extra = {}) {
   const d = T[t]; return Object.assign({ id: uid++, t, x, y, r: 0, w: d[2], d: d[3], h: d[4], e: t === 'tv' ? 0.52 : 0, c: d[6], l: lvl }, extra);
 }
+// layouts coming from localStorage, db or a .json file: keep known furniture with sane numbers,
+// drop leftovers from older versions (_dist) and give every item a unique id
+function cleanItems(arr) {
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set(), num = (v, def, min = -1e3) => v != null && v !== '' && Number.isFinite(+v) ? Math.max(min, +v) : def;
+  let next = Math.max(1, ...arr.map(i => Number.isInteger(i?.id) ? i.id + 1 : 1));
+  return arr.filter(i => i && T[i.t]).map(i => {
+    const d = T[i.t], it = makeItem(i.t, num(i.x, 2.8), num(i.y, 6), Object.hasOwn(FZ, i.l) ? i.l : 'pb', {
+      r: num(i.r, 0), w: num(i.w, d[2], 0.05), d: num(i.d, d[3], 0.05), h: num(i.h, d[4], 0.01), e: num(i.e, 0, 0),
+      c: /^#[0-9a-f]{6}$/i.test(i.c) ? i.c : d[6] });
+    it.id = Number.isInteger(i.id) && !seen.has(i.id) ? i.id : next++; seen.add(it.id); return it;
+  });
+}
+const cleanMeas = arr => (Array.isArray(arr) ? arr : []).filter(m => m && [m.a, m.b].every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite))).map(m => ({ a: m.a, b: m.b, l: Object.hasOwn(FZ, m.l) ? m.l : 'pb' }));
 function buildItem(it) {
-  const old = meshes.get(it.id); if (old) { G.furn.remove(old); old.traverse(o => o.geometry?.dispose()); }
+  const old = meshes.get(it.id); if (old) dropObj(G.furn, old);
   const g = new THREE.Group(); const d = T[it.t] || T.bloque;
-  B[d[5]](g, it.w, it.d, it.h, it.c);
+  B[d[5]](g, it.w, it.d, it.h, it.c); mergeByMaterial(g);
   g.position.set(it.x, FZ[it.l] + 0.024 + it.e, it.y); g.rotation.y = it.r * Math.PI / 180;
   g.userData.id = it.id; g.traverse(o => { o.userData.id = it.id; });
   G.furn.add(g); meshes.set(it.id, g); return g;
 }
 function rebuildAll() {
-  for (const g of meshes.values()) G.furn.remove(g); meshes.clear();
+  queueMicrotask(pruneMats);
+  for (const g of meshes.values()) dropObj(G.furn, g); meshes.clear();
   uid = Math.max(1, ...S.items.map(i => i.id + 1));
   S.items.forEach(buildItem); applyFloor(); select(sel && S.items.find(i => i.id === sel.id) ? sel.id : null); renderMeas();
 }
@@ -615,6 +703,7 @@ function rebuildAll() {
 // ───────────────────────── floors / views ─────────────────────────
 let floor = 'pb', mode = '3d', cut = true;
 function applyFloor() {
+  invalidateShadows();
   const lv = { pb: 0, pa: 1, cu: 2, all: 3 }[floor];
   G.pa.visible = lv >= 1; G.cu.visible = lv >= 2;
   for (const g of meshes.values()) { const it = S.items.find(i => i.id === g.userData.id); g.visible = !!it && ({ pb: 0, pa: 1, cu: 2 }[it.l] <= lv); }
@@ -627,6 +716,7 @@ function applyFloor() {
 }
 let showLabels = true;
 function frame(animate = true) {
+  invalidate();
   const z = floor === 'all' ? 0 : FZ[floor];
   if (mode === 'plan') {
     ortho.position.set(2.9, z + 40, 7.6); ortho.up.set(0, 0, -1); ortho.lookAt(2.9, z, 7.6); oc.target.set(2.9, z, 7.6); ortho.zoom = 1; resize(); oc.update(); return;
@@ -645,7 +735,7 @@ function setMode(m) {
   mode = m; document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === m));
   camera = m === 'plan' ? ortho : persp; controls.enabled = m === '3d'; oc.enabled = m === 'plan';
   $('pad').style.display = m === 'walk' ? 'grid' : 'none'; document.body.dataset.mode = m; if (m === 'walk' && measuring) setMeasuring(false);
-  if (m === 'walk') { const f = floor === 'all' ? 'pb' : floor; Object.assign(walk, { x: f === 'cu' ? 2.6 : 2.6, y: f === 'cu' ? 9.0 : 10.6, z: FZ[f], yaw: 0, pitch: -0.05 }); hint(TOUCH ? 'Paseo: arrastra para mirar · usa las flechas para moverte' : 'Paseo: arrastra para mirar · W A S D o flechas para moverte'); setTimeout(() => hint(''), 4000); }
+  if (m === 'walk') { const f = floor === 'all' ? 'pb' : floor; Object.assign(walk, { x: 2.6, y: f === 'cu' ? 9.0 : 10.6, z: FZ[f], yaw: 0, pitch: -0.05 }); hint(TOUCH ? 'Paseo: arrastra para mirar · usa las flechas para moverte' : 'Paseo: arrastra para mirar · W A S D o flechas para moverte', 4000); }
   else hint('');
   applyFloor(); frame();
 }
@@ -654,8 +744,9 @@ function setMode(m) {
 const walk = { x: 2.6, y: 10.6, z: 0, yaw: 0, pitch: 0, keys: {} };
 function walkStep(dt) {
   const k = walk.keys, sp = 1.4 * dt, tr = 1.6 * dt;
-  if (k.ArrowLeft || k.a || k.l) walk.yaw += tr; if (k.ArrowRight || k.d || k.r) walk.yaw -= tr;
-  let f = 0; if (k.ArrowUp || k.w || k.f) f += 1; if (k.ArrowDown || k.s || k.b) f -= 1;
+  // keyboard (arrows, W A S D) and the on-screen pad (pad:*), kept apart so F, B, L or R don't move the camera
+  if (k.ArrowLeft || k.a || k['pad:l']) walk.yaw += tr; if (k.ArrowRight || k.d || k['pad:r']) walk.yaw -= tr;
+  let f = 0; if (k.ArrowUp || k.w || k['pad:f']) f += 1; if (k.ArrowDown || k.s || k['pad:b']) f -= 1;
   walk.x += -Math.sin(walk.yaw) * f * sp; walk.y += -Math.cos(walk.yaw) * f * sp;
   persp.position.set(walk.x, walk.z + 1.6, walk.y);
   persp.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
@@ -711,7 +802,7 @@ renderer.domElement.addEventListener('pointerup', ev => {
   ptrs.delete(ev.pointerId);
   if (mode === 'walk') { walk.drag = null; return; }
   const click = down && !down.multi && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < (ev.pointerType === 'mouse' ? 5 : 12);
-  if (drag) { if (drag.moved) commit(); drag = null; controls.enabled = mode === '3d'; oc.enabled = mode === 'plan'; return; }
+  if (drag) { if (drag.moved) commit(); drag = null; invalidateShadows(); controls.enabled = mode === '3d'; oc.enabled = mode === 'plan'; return; }
   if (!click) return;
   if (measuring) {
     setRay(ev); const p = measPoint(ev); if (!p) return;
@@ -729,21 +820,34 @@ function measPoint(ev) {
   if ((ev.shiftKey || ortho90) && mA) { const d = p.clone().sub(mA), a = [Math.abs(d.x), Math.abs(d.y), Math.abs(d.z)], m = a.indexOf(Math.max(...a)); ['x', 'y', 'z'].forEach((k, i) => { if (i !== m) p[k] = mA[k]; }); }
   return p;
 }
-function lineObj(a, b, color, w = 3) {
-  const g = new THREE.Group();
-  const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
-  const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })); l.renderOrder = 10; g.add(l);
-  for (const p of [a, b]) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color, depthTest: false })); s.position.copy(p); s.renderOrder = 11; g.add(s); }
+// measurement and clearance lines are rebuilt on every drag step: they share the end-point sphere and
+// the materials, and dropObj() frees the rest (line geometry, CSS labels)
+const DOT = new THREE.SphereGeometry(0.035, 10, 8), lineMats = new Map();
+function lineMat(color) {
+  if (!lineMats.has(color)) lineMats.set(color, [new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }), new THREE.MeshBasicMaterial({ color, depthTest: false })]);
+  return lineMats.get(color);
+}
+function lineObj(a, b, color) {
+  const g = new THREE.Group(), [lm, dm] = lineMat(color);
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), lm); l.renderOrder = 10; g.add(l);
+  for (const p of [a, b]) { const s = new THREE.Mesh(DOT, dm); s.position.copy(p); s.renderOrder = 11; g.add(s); }
   return g;
+}
+// remove an object built at run time and free what is only its own: geometries (not the shared ones) and CSS labels
+function dropObj(parent, o) {
+  if (!o) return;
+  parent.remove(o);
+  o.traverse(c => { if (c.element) c.element.remove(); if (c.geometry && c.geometry !== DOT) c.geometry.dispose(); });
 }
 function labelObj(text, pos, cls) { const el = document.createElement('div'); el.className = cls; el.textContent = text; const o = new CSS2DObject(el); o.position.copy(pos); return o; }
 function drawPreview(a, b) {
+  invalidate();
   clearPreview(); preview = lineObj(a, b, '#c2410c');
   preview.add(labelObj(fmt(a.distanceTo(b)) + ' m', a.clone().add(b).multiplyScalar(0.5), 'dim m')); scene.add(preview);
 }
-function clearPreview() { if (preview) { scene.remove(preview); preview.traverse(o => { if (o.element) o.element.remove(); }); preview = null; } }
+function clearPreview() { invalidate(); if (preview) { dropObj(scene, preview); preview = null; } }
 function renderMeas() {
-  G.meas.children.slice().forEach(o => { G.meas.remove(o); o.traverse(c => { if (c.element) c.element.remove(); }); });
+  G.meas.children.slice().forEach(o => dropObj(G.meas, o));
   S.meas.forEach((m, i) => {
     const a = new THREE.Vector3(...m.a), b = new THREE.Vector3(...m.b), g = lineObj(a, b, '#c2410c'); g.userData.l = m.l;
     g.add(labelObj(fmt(a.distanceTo(b)) + ' m', a.clone().add(b).multiplyScalar(0.5), 'dim m')); G.meas.add(g);
@@ -768,20 +872,24 @@ $('bOrtho').onclick = () => { ortho90 = !ortho90; $('bOrtho').setAttribute('aria
 
 // ───────────────────────── selection, distances ─────────────────────────
 let selBox = null;
+let selDist = null;   // free distance from the selected item to walls in each direction (not saved)
 function footprint(it) {
   const a = it.r * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
   const hw = (it.w * c + it.d * s) / 2, hd = (it.w * s + it.d * c) / 2; return [it.x - hw, it.y - hd, it.x + hw, it.y + hd];
 }
 function select(id) {
   sel = id ? S.items.find(i => i.id === id) : null;
-  if (selBox) { scene.remove(selBox); selBox = null; }
+  if (selBox) { scene.remove(selBox); selBox.geometry.dispose(); selBox.material.dispose(); selBox = null; }
   if (sel) { selBox = new THREE.BoxHelper(meshes.get(sel.id), '#0b5d63'); scene.add(selBox); showPane('sel'); }
   $('selbar').hidden = !sel;
   if (sel) { $('selName').textContent = T[sel.t][0]; $('selDim').textContent = `${fmt(sel.w)} × ${fmt(sel.d)} m`; }
   fillSel(); updateDims();
 }
 function updateDims() {
-  G.dims.children.slice().forEach(o => { G.dims.remove(o); o.traverse(c => { if (c.element) c.element.remove(); }); });
+  // called whenever the selected item moves or the selection changes; while dragging, the (costly) shadow map
+  // waits for the drop instead of being redrawn on every pointer move
+  if (drag) invalidate(); else invalidateShadows();
+  G.dims.children.slice().forEach(o => dropObj(G.dims, o));
   if (selBox && sel) selBox.setFromObject(meshes.get(sel.id));
   if (!sel || !meshes.get(sel.id)?.visible) return;
   const [x0, y0, x1, y1] = footprint(sel), cx = (x0 + x1) / 2, cy_ = (y0 + y1) / 2, z = FZ[sel.l] + 0.05, R = OBST[sel.l];
@@ -794,9 +902,9 @@ function updateDims() {
     return best < 12 ? Math.max(0, best) : null;
   };
   const out = { izq: [x0, cy_, -1, 0], der: [x1, cy_, 1, 0], arr: [cx, y0, 0, -1], aba: [cx, y1, 0, 1] };
-  sel._dist = {};
+  selDist = {};
   for (const [k, [px, py, dx, dy]] of Object.entries(out)) {
-    const d = cast(px, py, dx, dy); sel._dist[k] = d; if (d == null || d < 0.005) continue;
+    const d = cast(px, py, dx, dy); selDist[k] = d; if (d == null || d < 0.005) continue;
     const a = new THREE.Vector3(px, z, py), b = new THREE.Vector3(px + dx * d, z, py + dy * d), g = lineObj(a, b, '#0b5d63');
     g.add(labelObj(fmt(d), a.clone().add(b).multiplyScalar(0.5), 'dim')); G.dims.add(g);
   }
@@ -866,23 +974,24 @@ function fillSel(light) {
   $('sl').value = sel.l;
   const num = (id, k, min = -99) => { $(id).onchange = () => { const v = parseFloat($(id).value); if (!isFinite(v)) return; sel[k] = Math.max(min, v); buildItem(sel); applyFloor(); select(sel.id); commit(); }; };
   num('sw', 'w', 0.05); num('sd', 'd', 0.05); num('sh', 'h', 0.01); num('sx', 'x'); num('sy', 'y'); num('se', 'e', 0); num('sr', 'r');
-  $('sc').oninput = () => { sel.c = $('sc').value; buildItem(sel); applyFloor(); select(sel.id); };
-  $('sc').onchange = () => commit();
+  // live colour preview: rebuild only the item, not the panel (that would close the colour picker while dragging)
+  $('sc').oninput = () => { sel.c = $('sc').value; buildItem(sel); applyFloor(); updateDims(); };
+  $('sc').onchange = () => { commit(); pruneMats(); };
   $('sl').onchange = () => { sel.l = $('sl').value; buildItem(sel); setFloor(sel.l); select(sel.id); commit(); };
   $('bRot').onclick = () => rotateSel(90); $('bDup').onclick = dupSel; $('bDel').onclick = delSel;
   fillDistances();
 }
 function fillDistances() {
-  const b = $('distBox'); if (!b || !sel?._dist) return;
+  const b = $('distBox'); if (!b || !sel || !selDist) return;
   const n = { izq: '← Izquierda (−X)', der: '→ Derecha (+X)', arr: '↑ Hacia el jardín (−Y)', aba: '↓ Hacia la calle (+Y)' };
-  b.innerHTML = `<table>${Object.entries(sel._dist).map(([k, v]) => `<tr><td>${n[k]}</td><td class="n">${v == null ? '—' : fmt(v) + ' m'}</td></tr>`).join('')}</table>`;
+  b.innerHTML = `<table>${Object.entries(selDist).map(([k, v]) => `<tr><td>${n[k]}</td><td class="n">${v == null ? '—' : fmt(v) + ' m'}</td></tr>`).join('')}</table>`;
 }
 function rotateSel(a) { if (!sel) return; sel.r = ((sel.r + a) % 360 + 360) % 360; buildItem(sel); applyFloor(); select(sel.id); commit(); }
-function dupSel() { if (!sel) return; const it = Object.assign({}, sel, { id: uid++, x: snap(sel.x + 0.3), y: snap(sel.y + 0.3) }); delete it._dist; S.items.push(it); buildItem(it); applyFloor(); commit(); select(it.id); }
-function delSel() { if (!sel) return; const g = meshes.get(sel.id); G.furn.remove(g); meshes.delete(sel.id); S.items = S.items.filter(i => i !== sel); select(null); commit(); }
+function dupSel() { if (!sel) return; const it = Object.assign({}, sel, { id: uid++, x: snap(sel.x + 0.3), y: snap(sel.y + 0.3) }); S.items.push(it); buildItem(it); applyFloor(); commit(); select(it.id); }
+function delSel() { if (!sel) return; dropObj(G.furn, meshes.get(sel.id)); meshes.delete(sel.id); S.items = S.items.filter(i => i !== sel); select(null); commit(); }
 
 addEventListener('keydown', e => {
-  if (e.target.closest('input,select,textarea')) return;
+  if (e.target.closest?.('input,select,textarea')) return;
   if (mode === 'walk') { walk.keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = true; if (e.key.startsWith('Arrow')) e.preventDefault(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
@@ -890,20 +999,26 @@ addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'm') { setMeasuring(!measuring); return; }
   if (!sel) return;
   const st = e.shiftKey ? 0.1 : 0.01, mv = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
-  if (mv) { e.preventDefault(); sel.x = snap(sel.x + mv[0]); sel.y = snap(sel.y + mv[1]); const g = meshes.get(sel.id); g.position.x = sel.x; g.position.z = sel.y; updateDims(); fillSel(true); clearTimeout(keyT); keyT = setTimeout(commit, 400); }
+  if (mv) { e.preventDefault(); sel.x = snap(sel.x + mv[0]); sel.y = snap(sel.y + mv[1]); const g = meshes.get(sel.id); g.position.x = sel.x; g.position.z = sel.y; updateDims(); fillSel(true); clearTimeout(keyT); keyT = setTimeout(flushKeyMove, 400); }
   else if (e.key.toLowerCase() === 'r') rotateSel(90);
   else if (e.key.toLowerCase() === 'q') rotateSel(-15);
   else if (e.key.toLowerCase() === 'e') rotateSel(15);
   else if (e.key === 'Delete' || e.key === 'Backspace') delSel();
 });
-let keyT;
+// arrow-key moves are committed as one undo step 0,4 s after the last key, or right before undo/redo
+let keyT = null;
+function flushKeyMove() { if (keyT == null) return; clearTimeout(keyT); keyT = null; commit(); }
 addEventListener('keyup', e => { walk.keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
-$('pad').addEventListener('pointerdown', e => { const k = e.target.dataset?.k; if (k) { walk.keys[k] = true; e.preventDefault(); } });
-for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('pad').addEventListener(ev, e => { const k = e.target.dataset?.k; if (k) walk.keys[k] = false; });
+$('pad').addEventListener('pointerdown', e => { const k = e.target.dataset?.k; if (k) { walk.keys['pad:' + k] = true; e.preventDefault(); } });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('pad').addEventListener(ev, e => { const k = e.target.dataset?.k; if (k) walk.keys['pad:' + k] = false; });
+// a key held while the window loses focus never sends keyup: forget every key so the walk doesn't keep going
+const releaseKeys = () => { for (const k in walk.keys) walk.keys[k] = false; walk.drag = null; };
+addEventListener('blur', releaseKeys);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
 
 function restore(snapStr) { const o = JSON.parse(snapStr); S.items = o.items; S.meas = o.meas; lastSnap = snapStr; rebuildAll(); persist(); }
-function doUndo() { if (!undo.length) return; redo.push(lastSnap); restore(undo.pop()); }
-function doRedo() { if (!redo.length) return; undo.push(lastSnap); restore(redo.pop()); }
+function doUndo() { flushKeyMove(); if (!undo.length) return; redo.push(lastSnap); restore(undo.pop()); }
+function doRedo() { flushKeyMove(); if (!redo.length) return; undo.push(lastSnap); restore(redo.pop()); }
 $('bUndo').onclick = doUndo; $('bRedo').onclick = doRedo;
 $('bHome').onclick = () => frame();
 $('bCut').onclick = () => { cut = !cut; $('bCut').setAttribute('aria-pressed', cut); applyFloor(); };
@@ -928,19 +1043,28 @@ const PRESET = [
   ['tumbona', -2.95, -8.95, 90, 'pb'], ['tumbona', -2.95, -8.05, 90, 'pb'], ['tumbona', -2.95, -7.15, 90, 'pb'],
   ['coche', -2.50, 12.15, 0, 'pb'], ['coche', -2.50, 16.95, 0, 'pb', { c: '#b9bcc0' }],
 ];
-$('bPreset').onclick = () => { S.items = S.items.concat(PRESET.map(([t, x, y, r, l, ex]) => makeItem(t, x, y, l, Object.assign({ r: (r + 360) % 360 }, ex || {})))); rebuildAll(); commit(); };
-$('bClear').onclick = () => { if (!S.items.length) return; S.items = []; rebuildAll(); commit(); hint('Casa vacía · puedes deshacer con ↶'); setTimeout(() => hint(''), 2500); };
+const presetItems = () => PRESET.map(([t, x, y, r, l, ex]) => makeItem(t, x, y, l, Object.assign({ r: (r + 360) % 360 }, ex || {})));
+// replaces the current furniture (pressing it twice used to stack two copies); undo brings the old layout back
+$('bPreset').onclick = () => { select(null); S.items = presetItems(); rebuildAll(); commit(); hint('Muebles del plano del arquitecto · puedes deshacer con ↶', 3000); };
+$('bClear').onclick = () => { if (!S.items.length) return; select(null); S.items = []; rebuildAll(); commit(); hint('Casa vacía · puedes deshacer con ↶', 2500); };
 
 // finishes
+const swUpd = [];   // refresh the swatch highlights whenever S.fin changes (load, import, saved layouts)
 function swatches(id, opts, key, apply) {
   const el = $(id);
-  el.innerHTML = Object.entries(opts).map(([k, c]) => `<button title="${k}" aria-label="${k}" data-k="${k}" style="background:${c}"></button>`).join('') + `<span class="note" style="align-self:center"></span>`;
-  const upd = () => { el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === S.fin[key])); el.querySelector('span').textContent = S.fin[key][0].toUpperCase() + S.fin[key].slice(1); };
-  el.onclick = e => { const k = e.target.dataset?.k; if (!k) return; S.fin[key] = k; apply(); upd(); persist(); };
-  upd();
+  el.innerHTML = Object.entries(opts).map(([k, c]) => `<button title="${k}" aria-label="${k}" aria-pressed="false" data-k="${k}" style="background:${c}"></button>`).join('') + `<span class="note" style="align-self:center"></span>`;
+  const upd = () => {
+    if (!Object.hasOwn(opts, S.fin[key])) S.fin[key] = Object.keys(opts)[0];
+    el.querySelectorAll('button').forEach(b => { const on = b.dataset.k === S.fin[key]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    el.querySelector('span').textContent = S.fin[key][0].toUpperCase() + S.fin[key].slice(1);
+  };
+  el.onclick = e => { const k = e.target.dataset?.k; if (!k) return; S.fin[key] = k; apply(); persist(); };
+  swUpd.push(upd); upd();
 }
 function applyFin() {
-  const tex = (t, c, gr) => { const n = tileTex(c, gr, 2); n.repeat.set(1 / 0.9, 1 / 0.9); t.image = n.image; t.needsUpdate = true; };
+  invalidate();
+  swUpd.forEach(u => u());
+  const tex = (t, c, gr) => { const n = tileTex(c, gr, 2); t.image = n.image; t.needsUpdate = true; n.dispose(); };
   tex(texBath, TILE[S.fin.bath], S.fin.bath === 'marfil' ? '#d9d2c4' : '#a5a29d');
   tex(texKit, TILE[S.fin.kit], S.fin.kit === 'marengo' ? '#4a4c50' : '#8a7c70');
   M.paint.color.set(PAINTS[S.fin.paint]);
@@ -990,35 +1114,58 @@ async function listSaved() {
   } catch (e) { $('savNote').textContent = 'No se ha podido leer la lista de distribuciones guardadas.'; }
 }
 $('bSave').onclick = async () => {
-  const name = $('iName').value.trim() || 'Distribución ' + new Date().toLocaleDateString('es-ES');
+  const name = $('iName').value.trim() || 'Distribución ' + new Date().toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
   if (!db) { $('savNote').textContent = 'Guardar con nombre no está disponible aquí; los cambios siguen guardándose en este navegador y puedes descargar la distribución (.json).'; return; }
-  const id = name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'd' + Date.now();
-  try { await db.doc('distribuciones/' + id).set({ name, items: S.items.map(({ _dist, ...i }) => i), meas: S.meas, fin: S.fin, updated: Date.now() }); $('iName').value = ''; $('savNote').textContent = `Guardada «${name}».`; listSaved(); }
+  const slug = slugOf(name) || 'd' + Date.now();
+  // same name as a saved layout: ask with the button itself before replacing it
+  const prev = (listSaved.docs || []).find(x => x.name === name) || (listSaved.docs || []).find(x => x.id === slug);
+  const id = prev ? prev.id : slug;   // replacing keeps the old id, so no duplicate entry
+  if (prev && $('bSave').dataset.confirm !== id) {
+    $('bSave').dataset.confirm = id; $('bSave').textContent = '¿Sustituir?';
+    $('savNote').textContent = `Ya hay una distribución guardada como «${prev.name || id}». Pulsa «¿Sustituir?» para cambiarla por la actual.`; return;
+  }
+  resetSaveBtn();
+  try { await db.doc('distribuciones/' + id).set({ name, items: S.items, meas: S.meas, fin: S.fin, updated: Date.now() }); $('iName').value = ''; $('savNote').textContent = `Guardada «${name}».`; listSaved(); }
   catch (e) { $('savNote').textContent = 'No se ha podido guardar: ' + (e.message || e.code || 'error'); }
 };
+function slugOf(name) {   // «Salón en L» → salon-en-l
+  return name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+}
+function resetSaveBtn() { delete $('bSave').dataset.confirm; $('bSave').textContent = 'Guardar'; }
+$('iName').addEventListener('input', resetSaveBtn);
 $('savList').onclick = async e => {
   const l = e.target.dataset?.load, d = e.target.dataset?.del;
-  if (l) { const doc = (listSaved.docs || []).find(x => x.id === l); if (doc) { S.items = JSON.parse(JSON.stringify(doc.items || [])); S.meas = JSON.parse(JSON.stringify(doc.meas || [])); if (doc.fin) { S.fin = Object.assign(S.fin, doc.fin); applyFin(); } rebuildAll(); commit(); $('savNote').textContent = `Abierta «${doc.name}».`; } }
-  if (d) { if (e.target.textContent !== '¿Seguro?') { e.target.textContent = '¿Seguro?'; return; } try { await db.doc('distribuciones/' + d).delete(); listSaved(); } catch (er) { } }
+  if (l) { const doc = (listSaved.docs || []).find(x => x.id === l); if (doc) { select(null); S.items = cleanItems(JSON.parse(JSON.stringify(doc.items || []))); S.meas = cleanMeas(JSON.parse(JSON.stringify(doc.meas || []))); if (doc.fin) { S.fin = Object.assign(S.fin, doc.fin); applyFin(); } rebuildAll(); commit(); $('savNote').textContent = `Abierta «${doc.name}».`; } }
+  if (d) {
+    const b = e.target;
+    if (b.textContent !== '¿Seguro?') { b.textContent = '¿Seguro?'; setTimeout(() => { if (b.isConnected) b.textContent = 'Borrar'; }, 4000); return; }
+    try { await db.doc('distribuciones/' + d).delete(); listSaved(); } catch (er) { $('savNote').textContent = 'No se ha podido borrar: ' + (er.message || er.code || 'error'); }
+  }
 };
 async function save(filename, data) {
   if (!dl) { $('dlNote').textContent = 'Las descargas no están disponibles en esta vista. Abre el modelo en claude.ai para descargar.'; return; }
   try { await dl.save({ filename, data }); $('dlNote').textContent = ''; }
   catch (e) { $('dlNote').textContent = e.code === 'declined' ? 'Descarga cancelada.' : 'No se ha podido descargar (' + (e.code || 'error') + ').'; }
 }
-$('dJson').onclick = () => save('casa19-distribucion.json', JSON.stringify({ items: S.items.map(({ _dist, ...i }) => i), meas: S.meas, fin: S.fin }, null, 1));
+$('dJson').onclick = () => save('casa19-distribucion.json', JSON.stringify({ items: S.items, meas: S.meas, fin: S.fin }, null, 1));
 $('dCsv').onclick = () => {
   const rows = [['Mueble', 'Planta', 'Ancho (m)', 'Fondo (m)', 'Alto (m)', 'X (m)', 'Y (m)', 'Giro (°)']].concat(S.items.map(i => [T[i.t][0], { pb: 'Baja', pa: 'Alta', cu: 'Cubierta' }[i.l], i.w, i.d, i.h, i.x, i.y, i.r]));
   save('casa19-muebles.csv', '\ufeff' + rows.map(r => r.map(v => typeof v === 'number' ? String(v).replace('.', ',') : '"' + String(v).replace(/"/g, '""') + '"').join(';')).join('\r\n'));
 };
 $('dPng').onclick = () => { renderer.render(scene, camera); renderer.domElement.toBlob(b => b && save('casa19-vista.png', b), 'image/png'); };
+// what goes into the .glb/.obj: every level and the furniture, all visible, without labels or section caps
+// (the caps only make sense with «Paredes bajas» on screen)
+function exportRoot() {
+  const root = new THREE.Group(); root.name = 'Casa19';
+  for (const g of [G.ext, G.pb, G.pa, G.cu, G.furn]) { const c = g.clone(true); const rm = []; c.traverse(o => { if (o.isCSS2DObject || o.userData.noExport) rm.push(o); }); rm.forEach(o => o.parent?.remove(o)); root.add(c); }
+  root.traverse(o => { o.visible = true; });
+  return root;
+}
 $('dGlb').onclick = async () => {
   $('dlNote').textContent = 'Preparando el modelo 3D…';
   try {
     const [{ GLTFExporter }, { OBJExporter }] = await Promise.all([import('three/addons/exporters/GLTFExporter.js'), import('three/addons/exporters/OBJExporter.js')]);
-    const root = new THREE.Group(); root.name = 'Casa19';
-    for (const g of [G.ext, G.pb, G.pa, G.cu, G.furn]) { const c = g.clone(true); const rm = []; c.traverse(o => { if (o.isCSS2DObject) rm.push(o); }); rm.forEach(o => o.parent?.remove(o)); c.visible = true; root.add(c); }
-    root.traverse(o => { o.visible = true; });
+    const root = exportRoot();
     const glb = await new GLTFExporter().parseAsync(root, { binary: true });
     const obj = new OBJExporter().parse(root);
     const readme = 'Casa 19 · La Atalaya\r\nUnidades: metros. Eje Y hacia arriba. Origen: esquina trasera izquierda de la vivienda en planta baja.\r\ncasa19.glb incluye colores y texturas; casa19.obj solo la geometría.\r\n';
@@ -1043,31 +1190,40 @@ function zip(files) {
 }
 $('fImport').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const o = JSON.parse(await f.text()); if (!Array.isArray(o.items)) throw 0; S.items = o.items.filter(i => T[i.t]); S.meas = o.meas || []; if (o.fin) Object.assign(S.fin, o.fin); applyFin(); rebuildAll(); commit(); $('savNote').textContent = 'Distribución importada.'; }
+  try { const o = JSON.parse(await f.text()); if (!Array.isArray(o.items)) throw 0; select(null); S.items = cleanItems(o.items); S.meas = cleanMeas(o.meas); if (o.fin) Object.assign(S.fin, o.fin); applyFin(); rebuildAll(); commit(); $('savNote').textContent = 'Distribución importada.'; }
   catch (er) { $('savNote').textContent = 'Ese archivo no es una distribución válida.'; }
   e.target.value = '';
 };
 
 // ───────────────────────── render loop ─────────────────────────
 function resize() {
+  invalidate();
   const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); labelR.setSize(w, h);
   persp.aspect = w / h; persp.updateProjectionMatrix();
   const span = 19; const a = w / h; ortho.left = -span * a / 2; ortho.right = span * a / 2; ortho.top = span / 2; ortho.bottom = -span / 2; ortho.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(view);
 let last = performance.now();
+// any interaction with the page may change what is on screen: draw a couple of frames after it
+for (const ev of ['pointerdown', 'pointerup', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change']) addEventListener(ev, () => invalidate(), { capture: true, passive: true });
+addEventListener('pointermove', e => { if (e.buttons || measuring) invalidate(); }, { capture: true, passive: true });
 renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (mode === 'walk') walkStep(dt); else if (mode === '3d') controls.update(); else oc.update();
+  if (mode === 'walk') { walkStep(dt); if (Object.values(walk.keys).some(Boolean) || walk.drag) invalidate(1); }
+  else if ((mode === '3d' ? controls : oc).update()) invalidate(1);   // true while the camera moves (also while damping)
+  if (redraw <= 0) return;
+  redraw--;
   renderer.render(scene, camera); labelR.render(scene, camera);
 });
 
 // ───────────────────────── boot ─────────────────────────
 buildExterior(); buildHouse(); buildFixtures(); collectObstacles(); fillSurfaces();
 for (const f of ['pb', 'pa', 'cu']) {
-  capG[f] = new THREE.Group(); G[f].add(capG[f]);
+  capG[f] = new THREE.Group(); Object.assign(capG[f].userData, { noExport: true, keepApart: true }); G[f].add(capG[f]);
   for (const [x0, y0, x1, y1, m] of CAPS[f]) addFlat(capG[f], rectPts(x0, y0, x1, y1), FZ[f] + CUT, M[m]).receiveShadow = false;
+  mergeByMaterial(G[f]); mergeByMaterial(capG[f]);
 }
+mergeByMaterial(G.ext);
 swatches('swBath', { marfil: TILE.marfil, ceniza: TILE.ceniza }, 'bath', applyFin);
 swatches('swKit', { marengo: TILE.marengo, taupe: TILE.taupe }, 'kit', applyFin);
 swatches('swPaint', PAINTS, 'paint', applyFin);
@@ -1075,12 +1231,14 @@ $('loading').remove();
 function start(hot) {
   let saved = hot && hot.items ? hot : null;
   if (!saved) { try { saved = JSON.parse(localStorage.getItem('casa19.v1') || 'null'); } catch (e) { } }
-  if (saved && Array.isArray(saved.items)) { S.items = saved.items.filter(i => T[i.t]); S.meas = saved.meas || []; Object.assign(S.fin, saved.fin || {}); }
+  if (saved && Array.isArray(saved.items)) { S.items = cleanItems(saved.items); S.meas = cleanMeas(saved.meas); Object.assign(S.fin, saved.fin || {}); }
   // the pool grew to 6 × 3: move the architect's sunbeds (old positions) away from the coping
   if (saved) S.items.forEach(i => { if (i.t === 'tumbona' && i.l === 'pb' && (Math.abs(i.x + 2.30) < 0.01 || Math.abs(i.x + 2.55) < 0.01) && [-8.95, -8.05, -7.15].some(y => Math.abs(i.y - y) < 0.01)) i.x = -2.95; });
-  if (!(saved && Array.isArray(saved.items))) S.items = PRESET.map(([t, x, y, r, l, ex]) => makeItem(t, x, y, l, Object.assign({ r: (r + 360) % 360 }, ex || {})));
+  if (!(saved && Array.isArray(saved.items))) S.items = presetItems();
   applyFin(); rebuildAll(); lastSnap = snapState(); persist(); resize(); frame();
 }
+// only when served locally: hooks for checking the page from the browser console (python -m http.server)
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__c19 = { renderer, scene, G, M, meshes, exportRoot, walk, slugOf, cleanItems, matCache, get S() { return S; } };
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? null);
 (async () => {
   try { db = await window.claude?.use?.('db'); } catch (e) { db = null; }
