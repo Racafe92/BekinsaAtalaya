@@ -81,6 +81,7 @@ Las texturas son procedurales (canvas) y miden en metros: las UV de las cajas se
 - **Cotas de un mueble**: rayos en 2D contra `OBST[planta]` (muros, armarios, huecos con alféizar, mobiliario fijo, pretiles).
 - **Estado**: `S = {items, meas, fin}`. Se guarda solo en localStorage (`casa19.v1`) y en `claude.hot`. Las distribuciones con nombre van a `db` (`distribuciones/<id>`).
 - **Exportación**: GLB + OBJ dentro de un .zip, que escribe un generador ZIP propio. `downloads` no admite .glb suelto.
+- **Móvil**: la clase `.mob` en `<html>` (consulta `MOB` en app.js: ancho ≤ 700 px, o alto ≤ 500 px con puntero táctil) convierte el panel en una hoja inferior (`aside[data-sheet=closed|half|full]`, función `sheet()`), lleva el selector de plantas a la vista y muestra `#selbar` con el mueble seleccionado. La clase `.touch` cambia los textos de ayuda. En táctil un mueble se toca primero para seleccionarlo y solo entonces se arrastra.
 - **Distribución del arquitecto**: es `PRESET` (los muebles dibujados en el plano). Se carga la primera vez.
 
 ## Cómo probar

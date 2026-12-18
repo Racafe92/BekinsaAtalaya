@@ -13,9 +13,13 @@ const fmt = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const view = $('view');
 const hint = t => { $('hint').textContent = t || ''; };
+// móvil: pantalla estrecha (o apaisada y baja en táctil) y puntero táctil
+const MOB = matchMedia('(max-width:700px), (max-height:500px) and (pointer:coarse)');
+const TOUCH = matchMedia('(pointer:coarse)').matches;
+const CLIC = TOUCH ? 'toca' : 'haz clic en';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, logarithmicDepthBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.localClippingEnabled = true;
@@ -628,7 +632,8 @@ function frame(animate = true) {
     ortho.position.set(2.9, z + 40, 7.6); ortho.up.set(0, 0, -1); ortho.lookAt(2.9, z, 7.6); oc.target.set(2.9, z, 7.6); ortho.zoom = 1; resize(); oc.update(); return;
   }
   if (mode === 'walk') return;
-  persp.position.set(-9.5, z + 17, 23); controls.target.set(2.9, z, 7.2); controls.update();
+  const k = Math.min(1.5, Math.max(1, 1.2 / (persp.aspect || 1)));
+  persp.position.set(2.9 - 12.4 * k, z + 17 * k, 7.2 + 15.8 * k); controls.target.set(2.9, z, 7.2); controls.update();
 }
 function setFloor(f) {
   floor = f; document.querySelectorAll('#floors button').forEach(b => b.classList.toggle('on', b.dataset.f === f));
@@ -639,8 +644,8 @@ function setFloor(f) {
 function setMode(m) {
   mode = m; document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === m));
   camera = m === 'plan' ? ortho : persp; controls.enabled = m === '3d'; oc.enabled = m === 'plan';
-  $('pad').style.display = m === 'walk' ? 'grid' : 'none';
-  if (m === 'walk') { const f = floor === 'all' ? 'pb' : floor; Object.assign(walk, { x: f === 'cu' ? 2.6 : 2.6, y: f === 'cu' ? 9.0 : 10.6, z: FZ[f], yaw: 0, pitch: -0.05 }); hint('Paseo: arrastra para mirar · W A S D o flechas para moverte'); setTimeout(() => hint(''), 4000); }
+  $('pad').style.display = m === 'walk' ? 'grid' : 'none'; document.body.dataset.mode = m; if (m === 'walk' && measuring) setMeasuring(false);
+  if (m === 'walk') { const f = floor === 'all' ? 'pb' : floor; Object.assign(walk, { x: f === 'cu' ? 2.6 : 2.6, y: f === 'cu' ? 9.0 : 10.6, z: FZ[f], yaw: 0, pitch: -0.05 }); hint(TOUCH ? 'Paseo: arrastra para mirar · usa las flechas para moverte' : 'Paseo: arrastra para mirar · W A S D o flechas para moverte'); setTimeout(() => hint(''), 4000); }
   else hint('');
   applyFloor(); frame();
 }
@@ -670,7 +675,10 @@ let drag = null, measuring = false, mA = null, preview = null, down = null;
 const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const snap = v => Math.round(v * 100) / 100;
 
+const ptrs = new Set();
 renderer.domElement.addEventListener('pointerdown', ev => {
+  ptrs.add(ev.pointerId);
+  if (ptrs.size > 1) { if (down) down.multi = true; return; }   // pellizco o dos dedos: no es un toque
   down = { x: ev.clientX, y: ev.clientY, t: performance.now() };
   if (mode === 'walk') { walk.drag = { x: ev.clientX, y: ev.clientY, yaw: walk.yaw, pitch: walk.pitch }; renderer.domElement.setPointerCapture(ev.pointerId); return; }
   if (measuring) return;
@@ -678,6 +686,8 @@ renderer.domElement.addEventListener('pointerdown', ev => {
   const hit = visibleHits([G.furn])[0];
   if (hit) {
     const id = hit.object.userData.id, it = S.items.find(i => i.id === id); if (!it) return;
+    // en táctil, primero se toca para seleccionar y luego se arrastra: así girar la vista no mueve muebles sin querer
+    if (ev.pointerType !== 'mouse' && sel?.id !== id) return;
     select(id);
     dragPlane.constant = -(FZ[it.l] + it.e);
     const p = new THREE.Vector3(); ray.ray.intersectPlane(dragPlane, p);
@@ -696,24 +706,27 @@ renderer.domElement.addEventListener('pointermove', ev => {
   }
   if (measuring && mA) { setRay(ev); const p = measPoint(ev); if (p) drawPreview(mA, p); }
 });
+renderer.domElement.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); walk.drag = null; if (down) down.multi = true; });
 renderer.domElement.addEventListener('pointerup', ev => {
+  ptrs.delete(ev.pointerId);
   if (mode === 'walk') { walk.drag = null; return; }
-  const click = down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < 5;
+  const click = down && !down.multi && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < (ev.pointerType === 'mouse' ? 5 : 12);
   if (drag) { if (drag.moved) commit(); drag = null; controls.enabled = mode === '3d'; oc.enabled = mode === 'plan'; return; }
   if (!click) return;
   if (measuring) {
     setRay(ev); const p = measPoint(ev); if (!p) return;
-    if (!mA) { mA = p; drawPreview(p, p); hint('Haz clic en el segundo punto · Esc para cancelar'); }
-    else { S.meas.push({ a: mA.toArray().map(snap3), b: p.toArray().map(snap3), l: floor === 'all' ? 'pb' : floor }); mA = null; clearPreview(); commit(); renderMeas(); hint('Medida guardada · haz clic en otro punto para seguir'); }
+    if (!mA) { mA = p; drawPreview(p, p); hint(TOUCH ? 'Toca el segundo punto' : 'Haz clic en el segundo punto · Esc para cancelar'); }
+    else { S.meas.push({ a: mA.toArray().map(snap3), b: p.toArray().map(snap3), l: floor === 'all' ? 'pb' : floor }); mA = null; clearPreview(); commit(); renderMeas(); hint('Medida guardada · ' + CLIC + ' otro punto para seguir'); }
     return;
   }
-  setRay(ev); if (!visibleHits([G.furn]).length) select(null);
+  setRay(ev); const h = visibleHits([G.furn])[0];
+  if (!h) select(null); else if (ev.pointerType !== 'mouse') select(h.object.userData.id);
 });
 const snap3 = v => Math.round(v * 1000) / 1000;
 function measPoint(ev) {
   const h = visibleHits([structure, G.furn])[0]; if (!h) return null;
   const p = h.point.clone();
-  if (ev.shiftKey && mA) { const d = p.clone().sub(mA), a = [Math.abs(d.x), Math.abs(d.y), Math.abs(d.z)], m = a.indexOf(Math.max(...a)); ['x', 'y', 'z'].forEach((k, i) => { if (i !== m) p[k] = mA[k]; }); }
+  if ((ev.shiftKey || ortho90) && mA) { const d = p.clone().sub(mA), a = [Math.abs(d.x), Math.abs(d.y), Math.abs(d.z)], m = a.indexOf(Math.max(...a)); ['x', 'y', 'z'].forEach((k, i) => { if (i !== m) p[k] = mA[k]; }); }
   return p;
 }
 function lineObj(a, b, color, w = 3) {
@@ -745,10 +758,13 @@ $('meaList').addEventListener('click', e => { const i = e.target.dataset?.i; if 
 $('bMeaClear').onclick = () => { if (S.meas.length) { S.meas = []; commit(); renderMeas(); } };
 function setMeasuring(on) {
   measuring = on; mA = null; clearPreview(); $('bMeasure').setAttribute('aria-pressed', on);
-  hint(on ? 'Medir: haz clic en el primer punto (Mayús = medida recta)' : '');
-  if (on) select(null);
+  hint(on ? (TOUCH ? 'Medir: toca el primer punto' : 'Medir: haz clic en el primer punto (Mayús = medida recta)') : '');
+  $('bOrtho').hidden = !on;
+  if (on) { select(null); sheet('closed'); }
 }
+let ortho90 = false;
 $('bMeasure').onclick = () => setMeasuring(!measuring);
+$('bOrtho').onclick = () => { ortho90 = !ortho90; $('bOrtho').setAttribute('aria-pressed', ortho90); };
 
 // ───────────────────────── selection, distances ─────────────────────────
 let selBox = null;
@@ -760,6 +776,8 @@ function select(id) {
   sel = id ? S.items.find(i => i.id === id) : null;
   if (selBox) { scene.remove(selBox); selBox = null; }
   if (sel) { selBox = new THREE.BoxHelper(meshes.get(sel.id), '#0b5d63'); scene.add(selBox); showPane('sel'); }
+  $('selbar').hidden = !sel;
+  if (sel) { $('selName').textContent = T[sel.t][0]; $('selDim').textContent = `${fmt(sel.w)} × ${fmt(sel.d)} m`; }
   fillSel(); updateDims();
 }
 function updateDims() {
@@ -787,7 +805,39 @@ function updateDims() {
 
 // ───────────────────────── side panel ─────────────────────────
 function showPane(p) { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === p)); document.querySelectorAll('.pane').forEach(e => e.classList.toggle('on', e.id === 'p-' + p)); }
-$('tabs').onclick = e => { const p = e.target.dataset?.p; if (p) showPane(p); };
+const aside = document.querySelector('aside');
+function sheet(s) { if (MOB.matches) aside.dataset.sheet = s; }
+const sheetNow = () => aside.dataset.sheet || 'closed';
+$('tabs').onclick = e => {
+  const p = e.target.dataset?.p; if (!p) return;
+  if (MOB.matches) { const on = e.target.classList.contains('on'); if (sheetNow() === 'closed') sheet('half'); else if (on) { sheet('closed'); return; } }
+  showPane(p);
+};
+$('grip').onclick = () => sheet(sheetNow() === 'closed' ? 'half' : 'closed');
+{ // deslizar el asa o las pestañas hacia arriba o abajo cambia el tamaño del panel
+  let sy = null;
+  for (const el of [$('grip'), $('tabs')]) {
+    el.addEventListener('pointerdown', e => { sy = [e.clientX, e.clientY]; });
+    el.addEventListener('pointerup', e => {
+      if (!sy) return; const dx = e.clientX - sy[0], dy = e.clientY - sy[1]; sy = null;
+      if (Math.abs(dy) < 30 || Math.abs(dy) < Math.abs(dx)) return;
+      const order = ['closed', 'half', 'full'], i = order.indexOf(sheetNow());
+      sheet(order[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]);
+      el.dataset.swiped = '1'; setTimeout(() => delete el.dataset.swiped, 0);
+    });
+    el.addEventListener('click', e => { if (el.dataset.swiped) e.stopImmediatePropagation(); }, true);
+  }
+}
+function applyMob() {
+  const m = MOB.matches; document.documentElement.classList.toggle('mob', m);
+  if (m) { view.append($('floors')); if (!aside.dataset.sheet) aside.dataset.sheet = 'closed'; }
+  else { $('views').before($('floors')); delete aside.dataset.sheet; }
+}
+MOB.addEventListener('change', applyMob); applyMob();
+$('selbar').onclick = e => {
+  const a = e.target.closest('button')?.dataset.a; if (!a) return;
+  ({ l15: () => rotateSel(-15), r15: () => rotateSel(15), r90: () => rotateSel(90), dup: dupSel, del: delSel, x: () => select(null), info: () => { showPane('sel'); sheet('half'); } })[a]();
+};
 const cats = [...new Set(Object.values(T).map(t => t[1]))];
 $('catalog').innerHTML = cats.map(c => `<h2>${c}</h2><div class="cat">${Object.entries(T).filter(([, t]) => t[1] === c).map(([k, t]) => `<button data-t="${k}">${t[0]}<span>${fmt(t[2])} × ${fmt(t[3])} × ${fmt(t[4])} m</span></button>`).join('')}</div>`).join('');
 $('catalog').onclick = e => {
@@ -798,6 +848,7 @@ $('catalog').onclick = e => {
   let x = 2.8, y = 6; if (ray.ray.intersectPlane(dragPlane, p) && p.x > -4 && p.x < 6 && p.z > -10 && p.z < 19) { x = snap(p.x); y = snap(p.z); }
   if (mode === 'walk') { x = snap(walk.x - Math.sin(walk.yaw) * 1.6); y = snap(walk.y - Math.cos(walk.yaw) * 1.6); }
   const it = makeItem(t, x, y, lvl); S.items.push(it); buildItem(it); applyFloor(); commit(); select(it.id);
+  sheet('closed');   // en el móvil, ocultar el panel para ver el mueble recién puesto
 };
 function fillSel(light) {
   const box = $('selBox');

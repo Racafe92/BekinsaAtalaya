@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Casa 19 · La Atalaya en 3D</title>
 <meta name="claude:search" content="Modelo 3D interactivo de una vivienda adosada de dos plantas con solárium, piscina y jardín, construido a escala desde el plano de arquitectura. Se recorre por plantas, se amuebla arrastrando muebles con medidas reales y se miden distancias con una regla. Parecido a un planificador de interiores tipo casa de muñecas, con vista en planta y paseo en primera persona.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,7 +14,7 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
 button,input,select{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid var(--rule);background:var(--bg);border-radius:8px;min-height:36px;padding:0 12px}
+button{touch-action:manipulation;cursor:pointer;border:1px solid var(--rule);background:var(--bg);border-radius:8px;min-height:36px;padding:0 12px}
 button:hover{border-color:var(--ac)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 button.on,button[aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#fff}
 input,select{border:1px solid var(--rule);background:var(--bg);border-radius:8px;min-height:36px;padding:0 8px;font-size:16px}
@@ -23,15 +23,16 @@ h2{font:700 13px Inter,sans-serif;margin:18px 0 8px;color:var(--mute)}
 </style>
 </head>
 <body>
+<script>(function(){const q=matchMedia('(max-width:700px), (max-height:500px) and (pointer:coarse)'),c=document.documentElement.classList;c.toggle('mob',q.matches);c.toggle('touch',matchMedia('(pointer:coarse)').matches)})();</script>
 <style>
-#app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%;height:100dvh}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 14px;border-bottom:1px solid var(--rule)}
 header h1{font:700 21px/1.05 'Libre Caslon Text',Georgia,serif;margin:0;margin-right:auto}
 header h1 small{display:block;font:400 12px Inter,sans-serif;color:var(--mute);margin-top:3px}
 .seg{display:flex;border:1px solid var(--rule);border-radius:10px;padding:2px;gap:2px}
 .seg button{border:0;min-height:34px;padding:0 10px;border-radius:8px}
 main{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
-#view{position:relative;min-height:0;overflow:hidden;background:light-dark(#e9eef0,#0a1012);touch-action:none}
+#view{position:relative;min-height:0;overflow:hidden;background:light-dark(#e9eef0,#0a1012);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #view canvas{display:block}
 #labels{position:absolute;inset:0;pointer-events:none}
 .lbl{font:500 12px/1.2 Inter,sans-serif;color:#14161a;background:rgba(255,255,255,.88);padding:3px 7px;border-radius:6px;text-align:center;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.15)}
@@ -45,6 +46,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
 #hint:empty{display:none}
 #pad{position:absolute;right:12px;bottom:12px;display:none;grid-template-columns:repeat(3,48px);gap:4px}
 #pad button{min-height:48px;padding:0;background:rgba(255,255,255,.9);color:#14161a;font-size:18px}
+#selbar,#grip,#bOrtho[hidden]{display:none}
+body[data-mode=walk] #bMeasure,body[data-mode=walk] #bCut{display:none}
 #loading{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;color:var(--mute)}
 aside{border-left:1px solid var(--rule);background:var(--panel);display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
 #tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--rule)}
@@ -69,16 +72,43 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .sw{display:flex;gap:6px;flex-wrap:wrap}
 .sw button{width:36px;height:36px;padding:0;border-radius:50%;border:2px solid var(--rule)}
 .sw button.on{outline:2px solid var(--ac);outline-offset:2px}
+/* móvil: la clase .mob la pone el script según el tamaño y el tipo de puntero */
+.mob header{flex-wrap:nowrap;padding:6px 10px;padding-top:max(6px,env(safe-area-inset-top));gap:8px}
+.mob header h1{font-size:18px}.mob header h1 small,.mob .lg{display:none}
+.mob main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
+.mob aside{border-left:0;border-top:1px solid var(--rule);grid-template-rows:auto auto minmax(0,1fr);border-radius:14px 14px 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.12);position:relative;z-index:3}
+.mob aside[data-sheet=half]{height:48dvh}.mob aside[data-sheet=full]{height:calc(100dvh - 110px)}
+.mob aside[data-sheet=closed] .pane.on{display:none}
+.mob aside[data-sheet=closed] #tabs{padding-bottom:env(safe-area-inset-bottom)}
+.mob #grip{display:grid;place-items:center;width:100%;min-height:22px;height:22px;border:0;border-radius:14px 14px 0 0;background:none;padding:0}
+.mob #grip span{width:40px;height:4px;border-radius:2px;background:var(--mute);opacity:.5}
+.mob #tabs{scrollbar-width:none;touch-action:pan-x}.mob #grip{touch-action:none}.mob #tabs button{padding:0 10px}
+.mob .pane{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.mob #view .seg#floors{position:absolute;top:10px;right:10px;z-index:2;flex-direction:column-reverse;background:light-dark(rgba(255,255,255,.94),rgba(13,20,22,.94));box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.mob #floors button{min-height:40px;padding:0 12px;text-transform:capitalize}
+.mob #views{flex:none}.mob #views button{padding:0 10px}
+.mob #hint{left:10px;right:110px;transform:none;max-width:none;font-size:12px;top:10px}
+.mob #tools{left:8px;right:8px;bottom:10px;flex-wrap:nowrap;overflow-x:auto;max-width:none;scrollbar-width:none;padding:2px}
+.mob #tools button{flex:none;min-height:44px;padding:0 11px}
+.mob body[data-mode=walk] #tools{right:196px}
+.mob #pad{grid-template-columns:repeat(3,58px);gap:5px;bottom:10px;right:10px}.mob #pad button{min-height:58px;font-size:20px}
+.mob #selbar:not([hidden]){display:grid;gap:6px;position:absolute;left:8px;right:8px;bottom:64px;z-index:2;background:light-dark(rgba(255,255,255,.96),rgba(13,20,22,.96));border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.2);padding:8px}
+#selbar .t{display:flex;align-items:center;gap:8px;font-size:14px}#selbar .t b{margin-right:auto;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#selbar .t span{color:var(--mute);font-size:12px;white-space:nowrap}
+#selbar .b{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}#selbar .b button{flex:none;min-height:42px;padding:0 11px}
+#selbar .t button{min-height:34px;width:34px;padding:0;border:0}
+.mob .lbl{font-size:11px;padding:2px 5px}
+.tc{display:none}.touch .tc{display:inline}.touch .kb{display:none}
 @media(max-width:900px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42vh}aside{border-left:0;border-top:1px solid var(--rule)}header h1 small{display:none}}
 </style>
 <div id="app">
 <header>
-  <h1>Casa 19 · La Atalaya<small>Modelo a escala desde el plano · Dos Hermanas</small></h1>
+  <h1>Casa 19<span class="lg"> · La Atalaya</span><small>Modelo a escala desde el plano · Dos Hermanas</small></h1>
   <div class="seg" id="floors" role="group" aria-label="Planta">
-    <button data-f="pb" class="on">Planta baja</button><button data-f="pa">Planta alta</button><button data-f="cu">Cubierta</button><button data-f="all">Todo</button>
+    <button data-f="pb" class="on"><span class="lg">Planta </span>baja</button><button data-f="pa"><span class="lg">Planta </span>alta</button><button data-f="cu">Cubierta</button><button data-f="all">Todo</button>
   </div>
   <div class="seg" id="views" role="group" aria-label="Vista">
-    <button data-v="3d" class="on">3D</button><button data-v="plan">Planta 2D</button><button data-v="walk">Paseo</button>
+    <button data-v="3d" class="on">3D</button><button data-v="plan"><span class="lg">Planta </span>2D</button><button data-v="walk">Paseo</button>
   </div>
 </header>
 <main>
@@ -88,27 +118,33 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <div id="hint"></div>
     <div id="tools">
       <button id="bMeasure" aria-pressed="false" title="Medir entre dos puntos (M)">Medir</button>
-      <button id="bCut" aria-pressed="true" title="Ver las paredes cortadas a 1,20 m">Paredes bajas</button>
+      <button id="bOrtho" aria-pressed="false" hidden title="Medida recta en el eje dominante (Mayús)">Recta</button>
+      <button id="bCut" aria-pressed="true" title="Ver las paredes cortadas a 1,20 m">Paredes<span class="lg"> bajas</span></button>
       <button id="bLabels" aria-pressed="true">Estancias</button>
       <button id="bUndo" title="Deshacer (Ctrl+Z)">↶</button>
       <button id="bRedo" title="Rehacer (Ctrl+Y)">↷</button>
       <button id="bHome" title="Encuadrar">⌂</button>
     </div>
+    <div id="selbar" hidden>
+      <div class="t"><b id="selName"></b><span id="selDim"></span><button data-a="x" aria-label="Quitar la selección">✕</button></div>
+      <div class="b"><button data-a="l15" aria-label="Girar 15° a la izquierda">⟲ 15°</button><button data-a="r90" aria-label="Girar 90°">↻ 90°</button><button data-a="r15" aria-label="Girar 15° a la derecha">⟳ 15°</button><button data-a="dup">Duplicar</button><button data-a="del">Borrar</button><button data-a="info">Medidas</button></div>
+    </div>
     <div id="pad"><span></span><button data-k="f" aria-label="Avanzar">▲</button><span></span><button data-k="l" aria-label="Girar a la izquierda">◀</button><button data-k="b" aria-label="Retroceder">▼</button><button data-k="r" aria-label="Girar a la derecha">▶</button></div>
   </div>
   <aside>
+    <button id="grip" aria-label="Mostrar u ocultar el panel"><span></span></button>
     <div id="tabs" role="tablist">
       <button data-p="cat" class="on">Muebles</button><button data-p="sel">Selección</button><button data-p="mea">Medidas</button><button data-p="fin">Acabados</button><button data-p="sup">Superficies</button><button data-p="sav">Guardar</button>
     </div>
     <div class="pane on" id="p-cat">
-      <p class="note">Toca un mueble para añadirlo en el centro de la vista, en la planta activa. Arrástralo para moverlo; <b>R</b> gira 90°, <b>Q</b>/<b>E</b> giran 15°, las flechas lo mueven 1 cm (con Mayús, 10 cm) y <b>Supr</b> lo borra.</p>
+      <p class="note">Toca un mueble para añadirlo en el centro de la vista, en la planta activa. <span class="kb">Arrástralo para moverlo; <b>R</b> gira 90°, <b>Q</b>/<b>E</b> giran 15°, las flechas lo mueven 1 cm (con Mayús, 10 cm) y <b>Supr</b> lo borra.</span><span class="tc">En la vista, tócalo una vez para seleccionarlo y después arrástralo para moverlo. La barra que aparece abajo lo gira, lo duplica o lo borra.</span></p>
       <div id="catalog"></div>
       <h2>Distribuciones de partida</h2>
       <div class="row"><button id="bPreset">Muebles del plano del arquitecto</button><button id="bClear">Vaciar la casa</button></div>
     </div>
     <div class="pane" id="p-sel"><div id="selBox"><p class="note">Selecciona un mueble en la vista para ver sus medidas, su posición y la distancia a las paredes.</p></div></div>
     <div class="pane" id="p-mea">
-      <p class="note">Activa <b>Medir</b> y haz dos clics sobre suelos, paredes o muebles. Con <b>Mayús</b> la medida queda recta en el eje dominante. Las medidas se guardan con la distribución.</p>
+      <p class="note">Activa <b>Medir</b> y <span class="kb">haz dos clics</span><span class="tc">toca dos puntos</span> sobre suelos, paredes o muebles. Con <b>Recta</b> (o <b>Mayús</b>) la medida queda recta en el eje dominante. Las medidas se guardan con la distribución.</p>
       <div class="list" id="meaList"></div>
       <div class="row"><button id="bMeaClear">Borrar todas</button></div>
       <h2>Precisión</h2>
