@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Casa 19 · La Atalaya en 3D</title>
+<meta name="claude:search" content="Modelo 3D interactivo de una vivienda adosada de dos plantas con solárium, piscina y jardín, construido a escala desde el plano de arquitectura. Se recorre por plantas, se amuebla arrastrando muebles con medidas reales y se miden distancias con una regla. Parecido a un planificador de interiores tipo casa de muñecas, con vista en planta y paseo en primera persona.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e7ecec);--mute:light-dark(#5b6168,#9aa6a8);--rule:light-dark(#dde1e4,#25333a);--panel:light-dark(#f6f7f7,#111c1f);--ac:light-dark(#0b5d63,#4fb3b9);--acs:light-dark(#e3f0f0,#12363a);--warn:#c2410c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--rule);background:var(--bg);border-radius:8px;min-height:36px;padding:0 12px}
+button:hover{border-color:var(--ac)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+button.on,button[aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#fff}
+input,select{border:1px solid var(--rule);background:var(--bg);border-radius:8px;min-height:36px;padding:0 8px;font-size:16px}
+h2{font:700 13px Inter,sans-serif;margin:18px 0 8px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 14px;border-bottom:1px solid var(--rule)}
+header h1{font:700 21px/1.05 'Libre Caslon Text',Georgia,serif;margin:0;margin-right:auto}
+header h1 small{display:block;font:400 12px Inter,sans-serif;color:var(--mute);margin-top:3px}
+.seg{display:flex;border:1px solid var(--rule);border-radius:10px;padding:2px;gap:2px}
+.seg button{border:0;min-height:34px;padding:0 10px;border-radius:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+#view{position:relative;min-height:0;overflow:hidden;background:light-dark(#e9eef0,#0a1012);touch-action:none}
+#view canvas{display:block}
+#labels{position:absolute;inset:0;pointer-events:none}
+.lbl{font:500 12px/1.2 Inter,sans-serif;color:#14161a;background:rgba(255,255,255,.88);padding:3px 7px;border-radius:6px;text-align:center;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.lbl b{display:block;font-weight:600}
+.dim{font:600 12px Inter,sans-serif;color:#fff;background:#0b5d63;padding:2px 6px;border-radius:5px;white-space:nowrap}
+.dim.m{background:#c2410c}
+#tools{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 20px)}
+#tools button{background:light-dark(rgba(255,255,255,.94),rgba(13,20,22,.94));box-shadow:0 1px 4px rgba(0,0,0,.15)}
+#tools button.on{background:var(--ac)}
+#hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(20,22,26,.86);color:#fff;font-size:13px;padding:6px 12px;border-radius:8px;pointer-events:none;max-width:90%;text-align:center}
+#hint:empty{display:none}
+#pad{position:absolute;right:12px;bottom:12px;display:none;grid-template-columns:repeat(3,48px);gap:4px}
+#pad button{min-height:48px;padding:0;background:rgba(255,255,255,.9);color:#14161a;font-size:18px}
+#loading{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;color:var(--mute)}
+aside{border-left:1px solid var(--rule);background:var(--panel);display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+#tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--rule)}
+#tabs button{border:0;border-radius:0;background:none;padding:0 11px;min-height:44px;font-size:13px;font-weight:500;color:var(--mute);border-bottom:2px solid transparent;flex:none}
+#tabs button.on{color:var(--ac);border-bottom-color:var(--ac);background:none}
+.pane{overflow:auto;padding:4px 14px 24px;display:none}.pane.on{display:block}
+.cat{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.cat button{text-align:left;min-height:52px;padding:6px 10px;line-height:1.25;font-size:13px}
+.cat button span{display:block;color:var(--mute);font-size:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.grid3 label,.f label{font-size:12px;color:var(--mute);display:grid;gap:2px}
+.grid3 input{width:100%}
+.note{font-size:13px;color:var(--mute)}
+.list{display:grid;gap:4px;margin:6px 0}
+.list div{display:flex;align-items:center;gap:8px;justify-content:space-between;background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:6px 6px 6px 10px;font-size:14px}
+.list div button{min-height:30px;padding:0 8px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:5px 4px;border-bottom:1px solid var(--rule);text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.big{font:700 28px/1.1 'Libre Caslon Text',serif;color:var(--ac)}
+.sw{display:flex;gap:6px;flex-wrap:wrap}
+.sw button{width:36px;height:36px;padding:0;border-radius:50%;border:2px solid var(--rule)}
+.sw button.on{outline:2px solid var(--ac);outline-offset:2px}
+@media(max-width:900px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42vh}aside{border-left:0;border-top:1px solid var(--rule)}header h1 small{display:none}}
+</style>
+<div id="app">
+<header>
+  <h1>Casa 19 · La Atalaya<small>Modelo a escala desde el plano · Dos Hermanas</small></h1>
+  <div class="seg" id="floors" role="group" aria-label="Planta">
+    <button data-f="pb" class="on">Planta baja</button><button data-f="pa">Planta alta</button><button data-f="cu">Cubierta</button><button data-f="all">Todo</button>
+  </div>
+  <div class="seg" id="views" role="group" aria-label="Vista">
+    <button data-v="3d" class="on">3D</button><button data-v="plan">Planta 2D</button><button data-v="walk">Paseo</button>
+  </div>
+</header>
+<main>
+  <div id="view">
+    <div id="loading">Cargando el modelo…</div>
+    <div id="labels"></div>
+    <div id="hint"></div>
+    <div id="tools">
+      <button id="bMeasure" aria-pressed="false" title="Medir entre dos puntos (M)">Medir</button>
+      <button id="bCut" aria-pressed="true" title="Ver las paredes cortadas a 1,20 m">Paredes bajas</button>
+      <button id="bLabels" aria-pressed="true">Estancias</button>
+      <button id="bUndo" title="Deshacer (Ctrl+Z)">↶</button>
+      <button id="bRedo" title="Rehacer (Ctrl+Y)">↷</button>
+      <button id="bHome" title="Encuadrar">⌂</button>
+    </div>
+    <div id="pad"><span></span><button data-k="f" aria-label="Avanzar">▲</button><span></span><button data-k="l" aria-label="Girar a la izquierda">◀</button><button data-k="b" aria-label="Retroceder">▼</button><button data-k="r" aria-label="Girar a la derecha">▶</button></div>
+  </div>
+  <aside>
+    <div id="tabs" role="tablist">
+      <button data-p="cat" class="on">Muebles</button><button data-p="sel">Selección</button><button data-p="mea">Medidas</button><button data-p="fin">Acabados</button><button data-p="sup">Superficies</button><button data-p="sav">Guardar</button>
+    </div>
+    <div class="pane on" id="p-cat">
+      <p class="note">Toca un mueble para añadirlo en el centro de la vista, en la planta activa. Arrástralo para moverlo; <b>R</b> gira 90°, <b>Q</b>/<b>E</b> giran 15°, las flechas lo mueven 1 cm (con Mayús, 10 cm) y <b>Supr</b> lo borra.</p>
+      <div id="catalog"></div>
+      <h2>Distribuciones de partida</h2>
+      <div class="row"><button id="bPreset">Muebles del plano del arquitecto</button><button id="bClear">Vaciar la casa</button></div>
+    </div>
+    <div class="pane" id="p-sel"><div id="selBox"><p class="note">Selecciona un mueble en la vista para ver sus medidas, su posición y la distancia a las paredes.</p></div></div>
+    <div class="pane" id="p-mea">
+      <p class="note">Activa <b>Medir</b> y haz dos clics sobre suelos, paredes o muebles. Con <b>Mayús</b> la medida queda recta en el eje dominante. Las medidas se guardan con la distribución.</p>
+      <div class="list" id="meaList"></div>
+      <div class="row"><button id="bMeaClear">Borrar todas</button></div>
+      <h2>Precisión</h2>
+      <p class="note">La escala sale de la barra gráfica del plano (0–5 m) y está comprobada con la piscina, que mide 5,00 × 3,00 m en el plano, igual que en la memoria de calidades. Las paredes se miden a cara de tabique sin revestir, así que en obra cada hueco puede quedar 2–3 cm más justo.</p>
+    </div>
+    <div class="pane" id="p-fin">
+      <p class="note">Acabados de la memoria de calidades. Puedes cambiar los que el comprador elige sin coste.</p>
+      <h2>Suelo de la vivienda</h2><p>Laminado Pergo AC4 «Wildwood Oak», efecto roble, con rodapié blanco.</p>
+      <h2>Baños · gres Pamesa Atalpha 45×45</h2><div class="sw" id="swBath"></div>
+      <h2>Cocina y lavadero · gres Pamesa Atalpha 45×45</h2><div class="sw" id="swKit"></div>
+      <h2>Exterior y solárium</h2><p>Gres STN Elementi Beige 30×60.</p>
+      <h2>Color de las paredes</h2><div class="sw" id="swPaint"></div>
+      <h2>Parcela</h2><div class="row"><label><input type="checkbox" id="cGrass" checked> Césped artificial (opción de personalización)</label></div>
+      <h2>Fachada y carpintería</h2><p>Ladrillo caravista, cantos de forjado en blanco, carpintería de PVC gris antracita y barandillas de vidrio.</p>
+    </div>
+    <div class="pane" id="p-sup"><div id="supBox"></div></div>
+    <div class="pane" id="p-sav">
+      <h2>Distribuciones guardadas</h2>
+      <div class="row"><input id="iName" placeholder="Nombre, p. ej. «Salón en L»" style="flex:1"><button id="bSave">Guardar</button></div>
+      <div class="list" id="savList"></div>
+      <p class="note" id="savNote">Los cambios también se guardan solos en este navegador.</p>
+      <h2>Descargar</h2>
+      <div class="list" id="dlList">
+        <div>Modelo 3D (.glb + .obj en .zip) para Blender, SketchUp o Homestyler <button id="dGlb">Descargar</button></div>
+        <div>Captura de la vista (.png) <button id="dPng">Descargar</button></div>
+        <div>Lista de muebles con medidas (.csv) <button id="dCsv">Descargar</button></div>
+        <div>Distribución (.json) <button id="dJson">Descargar</button></div>
+      </div>
+      <p class="note" id="dlNote"></p>
+      <h2>Importar distribución</h2>
+      <input type="file" id="fImport" accept=".json,application/json">
+    </div>
+  </aside>
+</main>
+</div>
+<script>addEventListener('error',e=>{const l=document.getElementById('loading');const t='No se ha podido cargar el modelo 3D: '+(e.message||'error de red al cargar la librería 3D')+'. Recarga la página; si sigue igual, copia este mensaje y pásamelo.';if(l)l.textContent=t;else{const h=document.getElementById('hint');if(h)h.textContent=t}},true);</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+import {mk} from '/herramientas/mock/mk.js';export const OrbitControls=mk('OC');

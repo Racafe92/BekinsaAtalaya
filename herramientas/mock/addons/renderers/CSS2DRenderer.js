@@ -1,0 +1,1 @@
+import {mk} from '/herramientas/mock/mk.js';export const CSS2DRenderer=mk('CR');export class CSS2DObject{constructor(el){this.element=el;this.position=mk('pos');this.isCSS2DObject=true}}

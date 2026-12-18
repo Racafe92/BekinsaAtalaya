@@ -1,0 +1,4 @@
+pdfplumber
+opencv-python
+numpy
+playwright

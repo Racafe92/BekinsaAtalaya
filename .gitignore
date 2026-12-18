@@ -1,0 +1,10 @@
+build/
+herramientas/_index_test.html
+__pycache__/
+*.pyc
+
+# No se publican (repo público): fotos/vídeos de obra y documentos de Bekinsa
+recursos/
+docs/*.pdf
+docs/plano-trabajo/
+.claude/settings.local.json
