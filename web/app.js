@@ -169,6 +169,7 @@ const M = {
   cab: std({ color: '#f4f3ef', roughness: 0.4, clippingPlanes: [clipPlane] }),
   porcelain: std({ color: '#fdfdfd', roughness: 0.2 }),
   chrome: std({ color: '#cfd3d6', roughness: 0.15, metalness: 1 }),
+  inox: std({ color: '#b9bec2', roughness: 0.35, metalness: 0.3 }),   // satin stainless steel (outdoor shower)
   black: std({ color: '#18191b', roughness: 0.25 }),
   stone: std({ color: '#d9d4cb', roughness: 0.7 }),
   water: new THREE.MeshPhysicalMaterial({ color: '#4fb4cc', transparent: true, opacity: 0.62, roughness: 0.05 }),
@@ -275,6 +276,14 @@ function buildExterior() {
   addBox(g, X - 1.5, F, X, K - SW, -1.5, -0.42, M.poolIn, false);                // shelf (≈30 cm of water)
   for (let i = 0; i < 4; i++) addBox(g, X - 0.35 * (i + 1), K - SW, X - 0.35 * i, K, -1.5, -0.30 - 0.30 * i, M.poolIn, false);
   const w = addFlat(g, rectPts(e, f, h, k), -0.12, M.water); w.receiveShadow = false;
+  // pool shower, as drawn on the plan: 0,80 × 0,80 tray against the coping at the house-side right corner,
+  // stainless column on the tap side (towards the boundary)
+  addBox(g, c - 0.8, d, c, d + 0.8, -0.03, 0.04, M.poolIn, false);
+  addBox(g, c - 0.45, d + 0.35, c - 0.35, d + 0.45, 0.04, 0.05, M.black, false);   // drain
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.16, 16), M.inox); post.position.set(c - 0.08, 0.04 + 1.08, d + 0.4); post.castShadow = true; g.add(post);
+  addBox(g, c - 0.4, d + 0.38, c - 0.08, d + 0.42, 2.14, 2.17, M.inox, false);  // arm
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 24), M.inox); head.position.set(c - 0.4, 2.12, d + 0.4); g.add(head);
+  addBox(g, c - 0.11, d + 0.37, c - 0.05, d + 0.43, 1.0, 1.08, M.inox, false);   // tap
   // front planters
   for (const x of [0.55, 2.45, 4.35]) addBox(g, x, 15.75, x + 0.9, 16.6, 0, 0.45, M.renderClip);
   buildBoundary(g);

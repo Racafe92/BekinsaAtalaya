@@ -92,11 +92,12 @@ Las texturas son procedurales (canvas) y miden en metros: las UV de las cajas se
 ## Fotos de obra (recursos/Fotos Construcción, sep–nov 2026)
 
 Aplicado en el modelo (dic 2026):
-- Voladizo blanco sobre el retranqueo de la entrada (fachada izquierda), retranqueo chapado en piedra clara y zócalo de piedra de 0,90 m en esa fachada (extensión supuesta) y en toda la fachada de la calle (confirmado por el usuario). Bajo la ventana del dormitorio de planta baja baja a 0,84 m para no chocar con el alféizar.
+- Voladizo blanco sobre el retranqueo de la entrada (fachada izquierda), retranqueo chapado en piedra clara y zócalo de piedra de 0,90 m en esa fachada (extensión supuesta) y en toda la fachada de la calle. Lo confirmó el usuario y lo respalda una foto de septiembre (IMG-20260927-WA0011): el ladrillo de la fachada de la calle acaba a la misma altura que en el lateral y debajo queda una banda gris aún sin chapar. Las fotos no muestran si el zócalo sigue por el lateral más allá de la entrada, hacia el fondo, ni si hay zócalo en la fachada trasera. Bajo la ventana del dormitorio de planta baja baja a 0,84 m para no chocar con el alféizar.
 - La fachada de la calle tiene **2 ventanas en planta alta** (confirmado). Las fotos con más ventanas muestran también la casa pareada del vecino.
 - Valla a la calle: puerta corredera de coche y cancela peatonal de lamas grises verticales, murete blanco de 0,80 m con lamas encima, pilares blancos y caja de contadores blanca. Laterales: murete y malla electrosoldada blanca. Fondo: muro de hormigón de 2,00 m. El usuario confirma que la valla es gris (las lamas rojo óxido de algunas fotos son de otras casas).
 - Piscina: gres gris efecto piedra en vaso y coronación. Según el vídeo de obra (VID-20261106), el lado largo va paralelo al muro del fondo. En el extremo derecho (+x, mirando desde la casa) hay una repisa ancha de unos 1,5 m pegada al muro del fondo, con unos 30 cm de agua; en el lado de la casa hay una **escalera romana** (confirmada por el usuario): 4 peldaños de 30 cm de contrahuella y 35 de huella, de 1,20 m de ancho, que bajan hacia el centro. Las medidas son estimadas.
 - Casetón con losa blanca gruesa y aleros.
+- Ducha de la piscina, según el plano: plato de 0,80 × 0,80 pegado a la coronación en la esquina derecha del lado de la casa (x 4,40 a 5,20, y −6,19 a −5,39). Columna de acero inoxidable en el lado del grifo, hacia la medianera.
 - Pasillo pavimentado sin césped bajo la ventana de la cocina (confirmado por el usuario): x −1,08 a −0,08 e y 4,40 a 6,90. El ancho de 1,00 m es un supuesto.
 - Corregido: `buildFloor('cu')` no se llamaba, así que el casetón y las chimeneas no existían. Además el terreno tapaba el vaso de la piscina.
 
